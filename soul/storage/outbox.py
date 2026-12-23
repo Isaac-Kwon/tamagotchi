@@ -3,13 +3,13 @@
 The inbox lets observers leave messages *for* the agent; the outbox is the
 mirror image: the agent leaves requests *for* an observer (e.g. "please install
 numpy", "I can't reach this paywalled paper"). Storage is split into two
-append-only files, each with exactly one writer (the strongest form of the
-DESIGN.md §11 single-writer rule):
+append-only files, one per side of the exchange (see DESIGN.md §11):
 
 - ``outbox/requests.jsonl`` is appended **only by the agent loop** (via the
   ``observer_request`` ACT tool): ``{"id", "ts", "step_id", "text"}``.
-- ``outbox/resolutions.jsonl`` is appended **only by the web server** (via the
-  resolve endpoint): ``{"id", "ts", "status", "note", "attachment"}`` where
+- ``outbox/resolutions.jsonl`` is appended **only on an observer's behalf**, by the
+  web server (resolve endpoint) or the MCP server (``respond_to_request``, with
+  ``--allow-observer``), under ``outbox.lock``: ``{"id", "ts", "status", "note", "attachment"}`` where
   ``status`` is one of ``resolved|declined|ignored|reopened`` and ``attachment``
   is a path relative to ``outbox/attachments/`` (e.g. ``req-0001/paper.pdf``).
 - ``outbox/seen.json`` (``{"cursor": N}``) is written **only by the agent loop**;

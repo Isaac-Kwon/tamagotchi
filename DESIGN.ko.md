@@ -239,8 +239,12 @@ append(`storage/inbox.append_pending`), 기록 동의된 대화 `chat/recorded.j
 append(`web/chatlog.py`), 선점 신호 `control/chat.json`(`storage/control.py`),
 그리고 관찰자 응답 `outbox/resolutions.jsonl` append와 `outbox/attachments/`
 아래 첨부 파일 생성(`storage/outbox.append_resolution`, resolve 엔드포인트).
-MCP 서버(`run_mcp.py`)는 이 넷조차 쓰지 않는 완전 읽기 전용이며, 위키 인덱스도
-`mode=ro` SQLite 연결로만 연다. inbox는 "웹은 append만, 에이전트는 스텝 시작 시
+MCP 서버(`run_mcp.py`)는 기본적으로 이 넷조차 쓰지 않으며, 위키 인덱스도
+`mode=ro` SQLite 연결로만 연다. `--allow-observer`를 주면 넷 중 둘, 즉 inbox
+append와 outbox 응답 append만 할 수 있게 되어 외부 AI도 사람과 같은 의미의
+관찰자가 된다. 웹과 같은 락 보호 함수를 쓰고, inbox 레코드에는 `meta.via:
+"mcp"`가 남으며, 에이전트의 컨텍스트에는 사람이 남긴 것과 똑같이 보인다. 진단용
+등록이 에이전트에 영향을 줄 수 없도록 옵트인으로 두었다. inbox는 "웹은 append만, 에이전트는 스텝 시작 시
 pending→delivered를 원자적으로 이동"하는 프로토콜로 경합을
 피한다(`storage/inbox.py`, `O_CREAT|O_EXCL` 어드바이저리 락). git 커밋 경합도
 같은 원칙으로 해소된다 — 데이터 git에 쓰는 프로세스가 하나뿐이므로 다중 writer

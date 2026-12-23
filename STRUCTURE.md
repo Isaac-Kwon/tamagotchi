@@ -15,7 +15,7 @@ and fields were written from reading the actual code; wherever it differs from
 |---|---|
 | `run_agent.py` | Agent loop entry point. Defaults to the long-running scheduler; `--once` runs a single step, `--mock` uses FakeLLM. Holds `agent.lock` for the lifetime of the process. |
 | `run_web.py` | API server entry point (uvicorn). With `--mock`, chat responses also use FakeLLM. |
-| `run_mcp.py` | Read-only knowledge MCP server entry point (stdio). `--data-dir`, `--allow-index-rebuild` (opt-in, rebuilds derived indexes only). |
+| `run_mcp.py` | Knowledge MCP server entry point (stdio), read-only by default. `--data-dir`, `--allow-index-rebuild` (opt-in, rebuilds derived indexes only), `--allow-observer` (opt-in, adds the two observer write tools). |
 | `config.example.json` | Committed config template. `config.json` is `.gitignore`'d. |
 | `requirements.txt` | `httpx`, `fastapi`, `uvicorn`, `mcp`, `tzdata` (supplements `zoneinfo` on Windows). |
 | `scripts/start_agent.ps1` / `start_web.ps1` | PowerShell wrappers with exponential-backoff auto-restart on crash (assume the Windows-native venv). |
@@ -65,7 +65,7 @@ and fields were written from reading the actual code; wherever it differs from
 |---|---|---|
 | `wiki.py` | Wiki source (md) CRUD + `[[link]]` parsing + SQLite FTS5 index (derived, always rebuildable) + git commits. | `write_page`, `read_page`, `search`, `graph`, `backlinks`, `rebuild_index`, `ensure_index` |
 | `tools.py` | Function-calling schemas for the ACT tool loop + dispatcher (unifies wiki/web/skill/observer-request tools). | `act_tools`, `dispatch`, `WIKI_TOOLS`, `WEB_TOOLS`, `SKILL_TOOLS`, `OUTBOX_TOOLS` |
-| `mcp_server.py` | Read-only MCP server (`mcp` SDK, stdio). SQLite is also connected only with `mode=ro`. | `build_server`, `serve_stdio`, `wiki_search`, `wiki_read`, `wiki_list`, `read_soul`, `query_journal`, `read_report`, `read_transcript` |
+| `mcp_server.py` | MCP server (`mcp` SDK, stdio), read-only unless `--allow-observer`. SQLite is also connected only with `mode=ro`. | `build_server`, `serve_stdio`, `wiki_search`, `wiki_read`, `wiki_list`, `read_soul`, `query_journal`, `read_report`, `read_transcript`, `list_requests`, `leave_message`, `respond_to_request` |
 
 ### `soul/web/` — API server + static client
 

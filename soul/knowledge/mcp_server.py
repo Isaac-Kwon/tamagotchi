@@ -1,4 +1,4 @@
-"""Read-only MCP server for external diagnosis of a soul's data directory (spec P3.5).
+"""MCP server through which an external AI reads, and optionally tends, a soul (spec P3.5).
 
 Exposes the wiki, SOUL.md, journal, daily reports, and step transcripts to an
 external AI (e.g. Claude Code) over the Model Context Protocol, using the
@@ -7,9 +7,12 @@ stdio transport. Register it with::
 
     claude mcp add soul-wiki -- python run_mcp.py --data-dir ./data
 
-**Strictly read-only.** The write principle of the whole system (spec P1/P5)
-is that exactly one process — the agent loop — ever writes the data
-directory; the API server and this MCP server only read it. Concretely:
+**Read-only by default.** The write principle of the whole system (spec P1/P5)
+is that the agent loop writes the data directory and everything else reads it.
+With ``--allow-observer`` the server also offers :func:`leave_message` and
+:func:`respond_to_request`, which make the same two lock-guarded appends the web
+API makes for a human observer (``inbox/pending.jsonl`` and
+``outbox/resolutions.jsonl``) and nothing else. Concretely, for the reads:
 
     * The wiki's derived SQLite FTS index (``index/wiki.sqlite3``) is opened
       with a read-only connection (``file:...?mode=ro``), so even a bug here
@@ -42,6 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from ..paths import DataPaths
+from ..storage import inbox, outbox
 from ..storage import journal as journal_store
 from . import wiki as wiki_mod
 
@@ -262,30 +266,101 @@ def read_transcript(paths: DataPaths, step_id: str) -> dict[str, Any]:
     return {"step_id": step_id, "entries": _read_jsonl(path)}
 
 
+def list_requests(
+    paths: DataPaths, status: str | None = "open"
+) -> list[dict[str, Any]] | dict[str, str]:
+    """List the requests the agent has left for an observer, oldest first.
+
+    ``status`` is ``open`` (default), ``resolved``, ``declined``, ``ignored``,
+    or null for all of them. Each entry has ``id``, ``ts``, ``step_id``,
+    ``text``, ``status`` and, once answered, ``observer_note``.
+    """
+    try:
+        return outbox.list_requests(paths, status=status)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+# --------------------------------------------------------------------------- #
+# Observer tools — the only writes, registered only with allow_observer=True.
+# --------------------------------------------------------------------------- #
+def leave_message(paths: DataPaths, text: str) -> dict[str, Any]:
+    """Leave a message for the agent, as an observer.
+
+    The agent sees it once, at the start of its next step, and is free to
+    ignore it. There is no direct reply; later steps show in ``query_journal``.
+    """
+    text = (text or "").strip()
+    if not text:
+        return {"error": "text is required"}
+    if not paths.soul_md.exists():
+        return {"error": "not found: no agent data in this data directory yet"}
+    record = inbox.append_pending(paths, text, meta={"via": "mcp"})
+    return {"id": record["id"], "note": "delivered at the agent's next step"}
+
+
+def respond_to_request(
+    paths: DataPaths, request_id: str, status: str, note: str | None = None
+) -> dict[str, Any]:
+    """Answer one of the agent's open requests (see ``list_requests``).
+
+    ``status`` is ``resolved`` (it was done or answered) or ``declined``. The
+    agent sees the status and ``note`` at its next step. An answer is final, so
+    use ``resolved`` only for something that has really been done.
+    """
+    if status not in ("resolved", "declined"):
+        return {"error": "status must be 'resolved' or 'declined'"}
+    note = (note or "").strip() or None
+    try:
+        outbox.append_resolution(paths, request_id, status, note=note)
+    except KeyError:
+        return {"error": f"not found: no request '{request_id}'"}
+    except outbox.OutboxStateError as exc:
+        return {"error": str(exc)}
+    return {"id": request_id, "status": status}
+
+
 # --------------------------------------------------------------------------- #
 # MCP server wiring (FastMCP, stdio transport)
 # --------------------------------------------------------------------------- #
 _SERVER_INSTRUCTIONS = """\
 Read-only diagnostic access to a Soul Tamagotchi agent's data directory: its
 searchable notes wiki, self-description (SOUL.md), step journal, daily
-retrospective reports, and per-step LLM transcripts. Nothing here can be
-written — the agent process is the sole writer of this data (spec P1/P5).
+retrospective reports, per-step LLM transcripts, and the requests it has left
+for observers. Nothing here can be written — the agent process is the sole
+writer of this data (spec P1/P5).
+"""
+
+_OBSERVER_INSTRUCTIONS = """\
+Access to a Soul Tamagotchi agent as one of its observers. You can read its
+notes wiki, self-description (SOUL.md), step journal, daily reports, per-step
+LLM transcripts, and the requests it has left; you can also leave it a message
+or answer a request. The agent wakes periodically, so what you leave is seen at
+its next step, and it decides for itself whether to react. Its interests are
+meant to be its own.
 """
 
 
-def build_server(data_dir: str | Path, *, allow_index_rebuild: bool = False) -> Any:
+def build_server(
+    data_dir: str | Path,
+    *,
+    allow_index_rebuild: bool = False,
+    allow_observer: bool = False,
+) -> Any:
     """Build (but do not run) the FastMCP server bound to ``data_dir``.
 
     Returns a :class:`mcp.server.fastmcp.FastMCP` instance; call ``.run()`` /
     ``.run(transport="stdio")`` on it to serve. Kept separate from
     :func:`serve_stdio` so tests can build a server and drive it in-process
     (e.g. with ``mcp.shared.memory.create_connected_server_and_client_session``)
-    without spawning a subprocess.
+    without spawning a subprocess. ``allow_observer`` adds the two write tools.
     """
     from mcp.server.fastmcp import FastMCP
 
     paths = DataPaths(data_dir)
-    mcp = FastMCP(name="soul-wiki", instructions=_SERVER_INSTRUCTIONS)
+    mcp = FastMCP(name="soul-wiki", instructions=(
+        _OBSERVER_INSTRUCTIONS if allow_observer else _SERVER_INSTRUCTIONS
+    ))
 
     @mcp.tool(name="wiki_search", description=wiki_search.__doc__)
     def _tool_wiki_search(
@@ -317,10 +392,36 @@ def build_server(data_dir: str | Path, *, allow_index_rebuild: bool = False) -> 
     def _tool_read_transcript(step_id: str) -> dict[str, Any]:
         return read_transcript(paths, step_id)
 
+    @mcp.tool(name="list_requests", description=list_requests.__doc__)
+    def _tool_list_requests(
+        status: str | None = "open",
+    ) -> list[dict[str, Any]] | dict[str, str]:
+        return list_requests(paths, status)
+
+    if allow_observer:
+        @mcp.tool(name="leave_message", description=leave_message.__doc__)
+        def _tool_leave_message(text: str) -> dict[str, Any]:
+            return leave_message(paths, text)
+
+        @mcp.tool(name="respond_to_request", description=respond_to_request.__doc__)
+        def _tool_respond_to_request(
+            request_id: str, status: str, note: str | None = None
+        ) -> dict[str, Any]:
+            return respond_to_request(paths, request_id, status, note)
+
     return mcp
 
 
-def serve_stdio(data_dir: str | Path, *, allow_index_rebuild: bool = False) -> None:
+def serve_stdio(
+    data_dir: str | Path,
+    *,
+    allow_index_rebuild: bool = False,
+    allow_observer: bool = False,
+) -> None:
     """Build the server and serve it over stdio (blocks until the client disconnects)."""
-    server = build_server(data_dir, allow_index_rebuild=allow_index_rebuild)
+    server = build_server(
+        data_dir,
+        allow_index_rebuild=allow_index_rebuild,
+        allow_observer=allow_observer,
+    )
     server.run(transport="stdio")

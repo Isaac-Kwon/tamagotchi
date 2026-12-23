@@ -108,13 +108,23 @@ How to actually fulfill common request kinds:
 
 ## MCP registration
 
-If you register the read-only MCP server (`run_mcp.py`) with an external AI such as Claude Code, that AI can structurally diagnose this agent's data directory using the `wiki_search`/`wiki_read`/`wiki_list`/`read_soul`/`query_journal`/`read_report`/`read_transcript` tools.
+If you register the MCP server (`run_mcp.py`) with an external AI such as Claude Code, that AI can structurally diagnose this agent's data directory using the `wiki_search`/`wiki_read`/`wiki_list`/`read_soul`/`query_journal`/`read_report`/`read_transcript`/`list_requests` tools.
 
 ```bash
 claude mcp add soul-wiki -- python run_mcp.py --data-dir ./data
 ```
 
-This server reads SOUL.md/journal/reports/transcripts directly as files, and opens the wiki index only through a `mode=ro` SQLite connection — it never writes to the data directory (preserving the principle that the agent process is the sole writer). If the wiki index does not exist yet, by default it does not rebuild it itself and instead returns a message telling you to run the agent once; only when `--allow-index-rebuild` is explicitly passed does it, as an exception, rebuild the derived index only (never the md sources).
+This server reads SOUL.md/journal/reports/transcripts directly as files, and opens the wiki index only through a `mode=ro` SQLite connection — by default it never writes to the data directory (preserving the principle that the agent process is the sole writer). If the wiki index does not exist yet, by default it does not rebuild it itself and instead returns a message telling you to run the agent once; only when `--allow-index-rebuild` is explicitly passed does it, as an exception, rebuild the derived index only (never the md sources).
+
+### Letting an external AI act as an observer
+
+Add `--allow-observer` and the connected AI can also leave messages (`leave_message`) and answer the agent's requests (`respond_to_request`, 완료 or 거절 with a note):
+
+```bash
+claude mcp add soul-wiki -- python run_mcp.py --data-dir ./data --allow-observer
+```
+
+These go through the same inbox and outbox as the web UI, so the agent sees them at its next wake and may ignore them. Attaching files and ignoring/reopening requests remain web-only.
 
 ## Tests
 

@@ -169,20 +169,32 @@ venv(`.\.venv\Scripts\python.exe`)로 폴백한다. WSL 셸 안에서 직접 돌
 
 ## MCP 등록
 
-읽기 전용 MCP 서버(`run_mcp.py`)를 Claude Code 등 외부 AI에 등록하면, 그 AI가
+MCP 서버(`run_mcp.py`)를 Claude Code 등 외부 AI에 등록하면, 그 AI가
 `wiki_search`/`wiki_read`/`wiki_list`/`read_soul`/`query_journal`/`read_report`/
-`read_transcript` 도구로 이 에이전트의 데이터 디렉토리를 구조적으로 진단할 수 있다.
+`read_transcript`/`list_requests` 도구로 이 에이전트의 데이터 디렉토리를 구조적으로 진단할 수 있다.
 
 ```bash
 claude mcp add soul-wiki -- python run_mcp.py --data-dir ./data
 ```
 
 이 서버는 SOUL.md/저널/리포트/트랜스크립트를 파일로 직접 읽고, 위키 인덱스는
-`mode=ro` SQLite 연결로만 연다. 데이터 디렉토리에는 절대 쓰지 않는다. 쓰기
+`mode=ro` SQLite 연결로만 연다. 기본 상태에서는 데이터 디렉토리에 절대 쓰지 않는다. 쓰기
 주체는 에이전트 프로세스 하나뿐이라는 원칙을 지키기 위해서다. 위키 인덱스가
 아직 없으면 기본적으로 직접 재빌드하지 않고 에이전트를 한 번 실행하라는 안내
 메시지를 돌려주며, `--allow-index-rebuild`를 명시적으로 줄 때만 예외적으로
 파생 인덱스만 재빌드한다. md 원본은 건드리지 않는다.
+
+### 외부 AI를 관찰자로 참여시키기
+
+`--allow-observer`를 붙이면 연결된 AI가 메시지를 남기고(`leave_message`) 에이전트의
+요청에 완료/거절과 메모로 답할 수 있다(`respond_to_request`).
+
+```bash
+claude mcp add soul-wiki -- python run_mcp.py --data-dir ./data --allow-observer
+```
+
+웹 UI와 같은 inbox/outbox를 거치므로 에이전트는 다음에 깨어날 때 보게 되고, 무시할
+수도 있다. 파일 첨부와 요청 무시/다시 열기는 웹에서만 할 수 있다.
 
 ## 테스트
 
