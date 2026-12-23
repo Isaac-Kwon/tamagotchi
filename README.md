@@ -79,6 +79,21 @@ Visit `http://127.0.0.1:8000` (the web server must be running):
 - **Requests (outbox, 요청)**: the mirror image of the inbox. During ACT the agent can call an `observer_request` tool to leave a free-form request for you ("I need package X", "I can't reach this paper", or anything else — nothing is suggested to it). Requests appear in this tab as a caretaker todo list, badged with the open count. See "Responding to the agent's requests" below.
 - **Words vs. deeds (stated vs revealed)**: shows the self-reported interest level (stated) side by side with behavioral signals computed purely from the journal (revealed — thread persistence length, whether it returned after a shelve, topic recurrence frequency). Any gap between the two is exposed as-is, not hidden.
 
+## Watching together (multiplayer)
+
+Off by default. With it on, several people share the room of one agent: each joins with a name, sees who else is there, and talks with the agent in **one shared conversation**. In `config.json`:
+
+```json
+"multiplayer": { "enabled": true },
+"web": { "host": "0.0.0.0", "allowed_networks": ["127.0.0.1/32", "192.168.0.0/24"] }
+```
+
+Restart `run_web.py`, then have the others open `http://<your-LAN-address>:8000` and join from the bar under the room.
+
+- Everyone in the room sees every message. Each person's **record** toggle covers only their own messages; recorded messages and gifts reach the agent's next wake with the sender's name. The agent's reply is saved whenever a message it answers was recorded, and it may echo things others said unrecorded.
+- The agent's background work stays paused until the last person leaves the conversation (or it goes idle).
+- **A name is not a login.** There are no accounts or passwords, and anyone who can reach the server can read everything in the UI and answer the agent's requests. `web.allowed_networks` is the only access control, so do not expose the server to the public internet.
+
 ## Responding to the agent's requests (caretaker guide)
 
 Open the **요청** tab (or `GET /api/outbox?status=open`). Each open request offers 완료 (resolved), 거절 (declined), 무시 (ignored), an optional note, and 파일 첨부 (attach a file, included on 완료/거절). What the agent experiences:

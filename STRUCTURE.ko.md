@@ -75,8 +75,9 @@ README.md 참고. 표와 필드는 실제 코드를 읽고 작성했다. PLAN.md
 | `events.py` | `state.json` mtime을 감시해 SSE로 상태 push. | `state_event_stream` |
 | `chat.py` | 대화 세션(인메모리) + LLM 직접 호출 + 선점 신호 발행 + 기록 토글. API 서버에 허용된 네 가지 쓰기 중 하나. | `ChatManager`, `ChatSession`, `build_chat_messages` |
 | `chatlog.py` | `record=true`인 대화만 `chat/recorded.jsonl`에 append. | `append_turn`, `read_all` |
+| `room.py` | 멀티플레이(기본 꺼짐): 인메모리 접속 정보 + 하나의 공동 대화. 데이터 디렉토리 쓰기를 추가하지 않음. | `Room`, `clean_name` |
 | `gitview.py` | SOUL.md의 git 로그/커밋별 diff를 읽기 전용으로 노출. 영혼의 성장 이력. | `soul_history`, `soul_diff`, `soul_updated_at` |
-| `static/` | Phaser 3(CDN) 기반 웹 클라이언트. API의 여러 클라이언트 중 하나. 모바일 앱 등 다른 클라이언트도 같은 API 사용 가능. | `index.html`, `js/{main,api,room_scene,mapping,panels}.js` |
+| `static/` | Phaser 3(CDN) 기반 웹 클라이언트. API의 여러 클라이언트 중 하나. 모바일 앱 등 다른 클라이언트도 같은 API 사용 가능. | `index.html`, `js/{main,api,room,room_scene,mapping,panels}.js` |
 
 `static/js/mapping.js`가 action→위치/애니메이션, interest→표정 강도,
 decision→1회성 이펙트, 말풍선 규칙의 단일 소스다. `static/assets/`는
@@ -160,6 +161,9 @@ data/
 | GET | `/api/wiki/search?q=` | FTS5 검색 결과(slug/title/snippet). |
 | GET | `/api/wiki/page/{slug}` | 페이지 본문 + 백링크. |
 | GET | `/api/wiki/graph` | 위키 링크 그래프(nodes/links). |
+| GET | `/api/room` | 멀티플레이 방: 접속자 + 공동 대화(꺼져 있으면 `{"enabled": false}`). `/api/events`에서도 `event: room`으로 push. |
+| POST | `/api/room/join` | `{name}` → `{player_id, id, name}`. `player_id`는 해당 클라이언트만 아는 비밀값. 409 `name_taken`/`room_full`, 422 `bad_name`. |
+| POST | `/api/room/heartbeat`, `/api/room/leave` | `{player_id}`. 접속이 끊긴 뒤의 heartbeat는 403 `not_joined`. 멀티플레이가 켜지면 `/api/chat`, `/api/chat/end`는 `player_id` 필수, `/api/inbox`는 선택. |
 | POST | `/api/chat` | 대화 메시지 전송. 세션 없으면 새로 생성. 선점 신호 발행 + 즉시 LLM 응답. |
 | POST | `/api/chat/end` | 대화 세션 종료. 선점 신호 해제. |
 | GET | `/api/chat/{session_id}` | 세션의 턴 목록 + record 플래그. |
@@ -270,6 +274,15 @@ data/
 | `enabled` | `true` | ACT에 `observer_request` 도구를 노출할지. 꺼도 이미 남은 요청의 응답은 에이전트에게 전달된다. |
 | `max_open` | `5` | 동시에 열려 있을 수 있는 요청 수. 상한에 도달하면 도구가 중립적 에러 문자열을 반환한다. 거절/무시된 요청은 슬롯을 비운다. |
 | `max_attachment_mb` | `20` | resolve 첨부 파일 크기 상한(초과 시 413). |
+
+### `multiplayer`
+
+| 키 | 기본값 | 의미 |
+|---|---|---|
+| `enabled` | `false` | 여러 관찰자가 방 하나와 대화 하나를 공유할지. |
+| `max_players` | `8` | 동시에 있을 수 있는 최대 인원. |
+| `presence_timeout_seconds` | `90` | heartbeat가 이만큼 없으면 나간 것으로 본다(백그라운드 탭의 타이머 제한 때문에 최소 70). |
+| `name_max_chars` | `20` | 더 긴 이름은 잘린다. |
 
 ### `knowledge`
 

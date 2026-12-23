@@ -76,8 +76,9 @@ and fields were written from reading the actual code; wherever it differs from
 | `events.py` | Watches `state.json` mtime and pushes state over SSE. | `state_event_stream` |
 | `chat.py` | Chat sessions (in-memory) + direct LLM calls + preemption signal emission + recording toggle. One of the API server's four allowed writes. | `ChatManager`, `ChatSession`, `build_chat_messages` |
 | `chatlog.py` | Appends only `record=true` conversations to `chat/recorded.jsonl`. | `append_turn`, `read_all` |
+| `room.py` | Multiplayer (off by default): in-memory presence + the one shared conversation. Adds no data-dir write. | `Room`, `clean_name` |
 | `gitview.py` | Exposes SOUL.md's git log/per-commit diffs read-only ("the soul's growth history"). | `soul_history`, `soul_diff`, `soul_updated_at` |
-| `static/` | Phaser 3 (CDN) based web client. Just one client of the API (other clients such as mobile apps can use the same API). | `index.html`, `js/{main,api,room_scene,mapping,panels}.js` |
+| `static/` | Phaser 3 (CDN) based web client. Just one client of the API (other clients such as mobile apps can use the same API). | `index.html`, `js/{main,api,room,room_scene,mapping,panels}.js` |
 
 `static/js/mapping.js` is the **single source** for action→position/animation,
 interest→expression intensity, decision→one-shot effect, and speech-bubble
@@ -162,11 +163,14 @@ own (`journal/ notes/ home/ inbox/ outbox/ chat/`) every
 | GET | `/api/revealed` | All stated-vs-revealed interest derived metrics. |
 | GET | `/api/stats?timeline=N` | Journal-wide aggregates for the stats panel: decision/action/mood distributions, interest histogram, per-step timeline (last N), chronological thread segments, error count + recent errors. |
 | GET | `/api/skills` | Self-authored skill manifests (name/version/enabled/failures) + the `auto_disable_after_failures` threshold. |
-| GET | `/api/config` | Read-only display config for the settings popover, grouped by section (`llm`, `agent`, `chat`, `sandbox`, `skills`, `web_actions`, `knowledge`, `observer_requests`, `report`, `web`) — safe fields only. Never exposes secrets/deployment internals (`llm.api_key`, `llm.api_key_env`, `agent.data_dir`, `web.host`, `web.port`, `web.allowed_networks`). |
+| GET | `/api/config` | Read-only display config for the settings popover, grouped by section (`llm`, `agent`, `chat`, `sandbox`, `skills`, `web_actions`, `knowledge`, `observer_requests`, `multiplayer`, `report`, `web`) — safe fields only. Never exposes secrets/deployment internals (`llm.api_key`, `llm.api_key_env`, `agent.data_dir`, `web.host`, `web.port`, `web.allowed_networks`). |
 | GET | `/api/wiki/pages` | Full wiki page list (slug/title/updated). |
 | GET | `/api/wiki/search?q=` | FTS5 search results (slug/title/snippet). |
 | GET | `/api/wiki/page/{slug}` | Page body + backlinks. |
 | GET | `/api/wiki/graph` | Wiki link graph (nodes/links). |
+| GET | `/api/room` | Multiplayer room: players present + the shared chat (`{"enabled": false}` when off). Also pushed on `/api/events` as `event: room`. |
+| POST | `/api/room/join` | `{name}` → `{player_id, id, name}`; `player_id` is the client's secret. 409 `name_taken`/`room_full`, 422 `bad_name`. |
+| POST | `/api/room/heartbeat`, `/api/room/leave` | `{player_id}`. Heartbeat returns 403 `not_joined` once timed out. With multiplayer on, `/api/chat` and `/api/chat/end` require `player_id`, and `/api/inbox` accepts it. |
 | POST | `/api/chat` | Send a chat message (creates a session if none exists). Emits the preemption signal + immediate LLM response. |
 | POST | `/api/chat/end` | End the chat session (clears the preemption signal). |
 | GET | `/api/chat/{session_id}` | The session's turn list + record flag. |
@@ -277,6 +281,15 @@ own (`journal/ notes/ home/ inbox/ outbox/ chat/`) every
 | `enabled` | `true` | Whether the `observer_request` tool is offered to ACT. Pending resolutions still reach the agent when disabled. |
 | `max_open` | `5` | Maximum simultaneously open requests; at the cap the tool returns a neutral error string. Declined/ignored requests free a slot. |
 | `max_attachment_mb` | `20` | Upload size cap for resolve attachments (413 beyond it). |
+
+### `multiplayer`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Share one room and one conversation between several observers. |
+| `max_players` | `8` | Maximum people present at once. |
+| `presence_timeout_seconds` | `90` | Seconds without a heartbeat before someone counts as gone (at least 70, because background tabs throttle timers). |
+| `name_max_chars` | `20` | Longer names are cut. |
 
 ### `knowledge`
 

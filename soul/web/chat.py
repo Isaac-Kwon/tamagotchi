@@ -37,6 +37,11 @@ what you have been doing lately follow. Reply as yourself, in the language the \
 other person is using. You are free to engage or not — there is no script.
 """
 
+_CHAT_SHARED = """\
+More than one person may be in this conversation. Each of their messages starts \
+with the name of the person who wrote it.
+"""
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -55,9 +60,11 @@ class ChatSession:
 
 
 def build_chat_messages(
-    soul_text: str, recent_steps: list[dict[str, Any]], turns: list[dict[str, Any]]
+    soul_text: str, recent_steps: list[dict[str, Any]], turns: list[dict[str, Any]],
+    *, shared: bool = False,
 ) -> list[dict[str, Any]]:
     """System (SOUL + recent activity) + the conversation turns so far."""
+    system = _CHAT_SYSTEM + (_CHAT_SHARED if shared else "")
     ctx = ["Your self-description (SOUL.md):", soul_text.strip(), ""]
     if recent_steps:
         ctx.append("Recently you have been doing:")
@@ -65,7 +72,7 @@ def build_chat_messages(
             summ = s.get("summary") or s.get("topic") or "(no summary)"
             ctx.append(f"- {summ}")
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _CHAT_SYSTEM + "\n\n" + "\n".join(ctx)},
+        {"role": "system", "content": system + "\n\n" + "\n".join(ctx)},
     ]
     for t in turns:
         messages.append({"role": t["role"], "content": t["content"]})

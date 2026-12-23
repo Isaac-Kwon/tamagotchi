@@ -99,6 +99,16 @@ class ObserverRequestsConfig:
 
 
 @dataclass
+class MultiplayerConfig:
+    """Several people sharing the room of one agent (``soul/web/room.py``)."""
+
+    enabled: bool = False
+    max_players: int = 8
+    presence_timeout_seconds: int = 90
+    name_max_chars: int = 20
+
+
+@dataclass
 class ReportConfig:
     time: str = "22:00"
     timezone: str = "Asia/Seoul"
@@ -135,6 +145,7 @@ class Config:
     observer_requests: ObserverRequestsConfig = field(
         default_factory=ObserverRequestsConfig
     )
+    multiplayer: MultiplayerConfig = field(default_factory=MultiplayerConfig)
 
     # Populated after resolution; not part of the JSON schema.
     resolved_api_key: str | None = None
@@ -183,6 +194,7 @@ def config_from_dict(raw: dict[str, Any]) -> Config:
         "report": ReportConfig,
         "web": WebConfig,
         "observer_requests": ObserverRequestsConfig,
+        "multiplayer": MultiplayerConfig,
     }
     unknown = set(raw) - set(section_types)
     if unknown:
@@ -228,6 +240,14 @@ def _validate(cfg: Config) -> None:
         raise ConfigError("observer_requests.max_open must be >= 1.")
     if cfg.observer_requests.max_attachment_mb < 1:
         raise ConfigError("observer_requests.max_attachment_mb must be >= 1.")
+    if cfg.multiplayer.max_players < 1:
+        raise ConfigError("multiplayer.max_players must be >= 1.")
+    # Browsers throttle timers in background tabs to about one a minute, so a
+    # shorter timeout would drop people who merely switched tabs.
+    if cfg.multiplayer.presence_timeout_seconds < 70:
+        raise ConfigError("multiplayer.presence_timeout_seconds must be >= 70.")
+    if cfg.multiplayer.name_max_chars < 1:
+        raise ConfigError("multiplayer.name_max_chars must be >= 1.")
 
 
 def resolve_api_key(cfg: Config, *, mock_override: bool = False) -> None:

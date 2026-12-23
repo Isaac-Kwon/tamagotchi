@@ -13,6 +13,7 @@
 
 import { MOOD_LABEL_KO } from "./mapping.js";
 import { renderMarkdownWithToggle } from "./markdown.js";
+import { playerColor } from "./room.js";
 
 function el(tag, attrs, children) {
   const node = document.createElement(tag);
@@ -200,7 +201,7 @@ function tabStyle(active) {
     : base + "background:var(--panel);color:var(--ink-soft);border:1px solid var(--line-soft);font-weight:400";
 }
 
-export function initPanels({ root, api, onChatStateChange }) {
+export function initPanels({ root, api, roomClient, onChatStateChange }) {
   injectHoverStyle();
   root.innerHTML = "";
   const tabBar = el("nav", { style: NAV_STYLE });
@@ -1162,6 +1163,9 @@ export function initPanels({ root, api, onChatStateChange }) {
     const sec = sections.chat;
     let sessionId = null;
     let recordOn = false;
+    // Multiplayer: the log is redrawn from the shared room snapshot.
+    let shared = false;
+    let me = null;
 
     const wrap = el("div", { style: "display:flex;flex-direction:column;gap:var(--sp-4);max-width:640px" });
     const header = el("div", { style: "display:flex;align-items:center;gap:12px;flex-wrap:wrap" });
@@ -1197,6 +1201,15 @@ export function initPanels({ root, api, onChatStateChange }) {
       track.style.background = `var(${recordOn ? "--accent" : "--ink-faint"})`;
       knob.style.left = recordOn ? "14px" : "2px";
       toggleText.textContent = " 기록 " + (recordOn ? "허용" : "비공개");
+      if (shared) {
+        hint.textContent = recordOn
+          ? "방에 있는 모두가 함께 보는 대화예요. 내 메시지는 이름과 함께 에이전트의 기억에 남습니다."
+          : "방에 있는 모두가 함께 보는 대화예요. 내 메시지는 에이전트의 기억에 남지 않습니다.";
+        input.placeholder = me ? "모두에게 보이는 메시지…" : "왼쪽에서 이름을 정하고 참여해 주세요";
+        input.disabled = sendBtn.disabled = !me;
+        sendBtn.style.opacity = me ? "1" : ".5";
+        return;
+      }
       hint.textContent = recordOn
         ? "이 대화는 에이전트의 기억(SOUL.md·저널)에 남습니다."
         : "기록이 꺼져 있어요 — 이 대화는 에이전트의 기억에 남지 않습니다.";
@@ -1222,10 +1235,63 @@ export function initPanels({ root, api, onChatStateChange }) {
       log.scrollTop = log.scrollHeight;
     }
 
+    function renderShared(room) {
+      const turns = room.chat.turns;
+      const nodes = turns.map((t) => {
+        const mine = me && t.player_id === me.id;
+        const who = el("div", { style: "font-size:var(--fs-xs);color:var(--ink-soft);display:flex;align-items:center;gap:5px" + (mine ? ";justify-content:flex-end" : "") });
+        if (t.role === "user") {
+          who.appendChild(el("span", { style: `width:7px;height:7px;border-radius:50%;background:${playerColor(t.slot)}` }));
+          who.appendChild(document.createTextNode(t.name + (t.record ? " · 기록됨" : "")));
+        } else {
+          who.appendChild(document.createTextNode("에이전트"));
+        }
+        const bubble = el("div", {
+          style:
+            "font-size:var(--fs-sm);padding:8px 12px;white-space:pre-wrap;word-break:break-word;border-radius:12px;" +
+            (mine ? "background:var(--accent-soft)" : "background:var(--panel);border:1px solid var(--line-soft)"),
+          text: t.content,
+        });
+        return el("div", { style: `align-self:${mine ? "flex-end" : "flex-start"};max-width:80%;display:flex;flex-direction:column;gap:3px` }, [who, bubble]);
+      });
+      if (!turns.length) nodes.push(emptyNote("아직 대화가 없어요. 먼저 말을 걸어 보세요."));
+      else if (turns[turns.length - 1].role === "user") nodes.push(emptyNote("답을 쓰는 중…"));
+      log.replaceChildren(...nodes);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    let lastDrawn = "";
+    roomClient.onChange((room, player) => {
+      if (!room.enabled) return;
+      shared = true;
+      me = player;
+      endBtn.textContent = "대화에서 빠지기";
+      updateRecordVisuals();
+      // Presence changes arrive here too; redraw (and scroll) only for chat.
+      const key = JSON.stringify([room.chat.turns, me && me.id]);
+      if (key !== lastDrawn) {
+        lastDrawn = key;
+        renderShared(room);
+      }
+    });
+
+    async function sendShared(msg) {
+      try {
+        await api.sendChat(msg, null, recordOn, roomClient.playerId());
+        await roomClient.refresh();
+      } catch (e) {
+        input.value = input.value || msg; // give the text back
+        hint.textContent = e.detail === "not_joined"
+          ? "방 연결이 끊겼어요. 잠시 뒤 다시 보내 주세요."
+          : "메시지를 보내지 못했어요: " + e.message;
+      }
+    }
+
     async function send() {
       const msg = input.value.trim();
       if (!msg) return;
       input.value = "";
+      if (shared) return sendShared(msg);
       appendLine("me", msg);
       const wasActive = !!sessionId;
       try {
@@ -1239,6 +1305,16 @@ export function initPanels({ root, api, onChatStateChange }) {
     }
 
     async function end() {
+      if (shared) {
+        if (!me) return;
+        try {
+          await api.endChat("", roomClient.playerId());
+          await roomClient.refresh();
+        } catch (e) {
+          hint.textContent = "대화에서 빠지지 못했어요: " + e.message;
+        }
+        return;
+      }
       if (!sessionId) return;
       try {
         await api.endChat(sessionId);
@@ -1292,7 +1368,7 @@ export function initPanels({ root, api, onChatStateChange }) {
       }
       statusMsg.textContent = "보내는 중…";
       try {
-        await api.postInbox(kindSel.value, content, kindSel.value === "gift" ? urlInput.value.trim() : undefined);
+        await api.postInbox(kindSel.value, content, kindSel.value === "gift" ? urlInput.value.trim() : undefined, roomClient.playerId());
         statusMsg.textContent = "우편함에 넣었습니다. (다음에 우편함을 열 때 읽습니다)";
         contentInput.value = "";
         urlInput.value = "";

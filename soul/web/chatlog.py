@@ -19,8 +19,14 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def append_turn(paths: DataPaths, session_id: str, role: str, content: str) -> dict[str, Any]:
-    """Append one recorded conversation turn to chat/recorded.jsonl."""
+def append_turn(
+    paths: DataPaths, session_id: str, role: str, content: str,
+    *, speaker: str | None = None,
+) -> dict[str, Any]:
+    """Append one recorded conversation turn to chat/recorded.jsonl.
+
+    ``speaker`` names who said it in a shared (multiplayer) conversation.
+    """
     paths.chat_dir.mkdir(parents=True, exist_ok=True)
     record = {
         "ts": _now_iso(),
@@ -28,6 +34,8 @@ def append_turn(paths: DataPaths, session_id: str, role: str, content: str) -> d
         "role": role,
         "content": content,
     }
+    if speaker:
+        record["speaker"] = speaker
     with (paths.chat_dir / "recorded.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record

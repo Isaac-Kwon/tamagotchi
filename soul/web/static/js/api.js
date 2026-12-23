@@ -19,10 +19,14 @@
 //   GET  /api/wiki/page/{slug}
 //   GET  /api/wiki/graph
 //   SSE  /api/events               (event name "state", data = state JSON)
-//   POST /api/chat                 {message, session_id|null, record}
-//   POST /api/chat/end             {session_id}
+//                                  (multiplayer: also event "room", data = room JSON)
+//   GET  /api/room                 {enabled, max_players, players, chat}
+//   POST /api/room/join            {name} -> {player_id, id, name}
+//   POST /api/room/heartbeat|leave {player_id}
+//   POST /api/chat                 {message, session_id|null, record, player_id?}
+//   POST /api/chat/end             {session_id, player_id?}
 //   GET  /api/chat/{session_id}
-//   POST /api/inbox                {kind:"message"|"gift", content, url?}
+//   POST /api/inbox                {kind:"message"|"gift", content, url?, player_id?}
 //   GET  /api/outbox?status=       {requests:[...]}
 //   POST /api/outbox/{id}/resolve  multipart form (status, note?, file?)
 //
@@ -301,6 +305,7 @@ async function mockFetch(path, opts) {
       web_actions: { enabled: true, http_timeout_seconds: 20, max_page_kb: 500 },
       knowledge: { max_tool_rounds: 5, fts_snippet_len: 200 },
       observer_requests: { enabled: true, max_open: 5, max_attachment_mb: 20 },
+      multiplayer: { enabled: false, max_players: 8, presence_timeout_seconds: 90, name_max_chars: 20 },
       report: { time: "22:00", timezone: "Asia/Seoul", language: "ko" },
       web: { sse_check_ms: 1000 },
     };
@@ -320,6 +325,7 @@ async function mockFetch(path, opts) {
       links: [{ src: "mock-page", dst: "another-page" }],
     };
   }
+  if (p === "/api/room") return { enabled: false };
   if (p === "/api/chat" && method === "POST") {
     return { session_id: "mock-session", reply: "(목업) 안녕하세요, 대화는 기록되지 않는 모드입니다." };
   }
@@ -362,7 +368,13 @@ async function request(path, opts) {
     } catch (_e) {
       /* ignore */
     }
-    throw new Error(`API ${path} -> ${res.status} ${res.statusText} ${bodyText}`.trim());
+    const err = new Error(`API ${path} -> ${res.status} ${res.statusText} ${bodyText}`.trim());
+    try {
+      err.detail = JSON.parse(bodyText).detail; // stable code, e.g. "name_taken"
+    } catch (_e) {
+      /* not a JSON error body */
+    }
+    throw err;
   }
   // Some endpoints (e.g. chat/end) may return empty body.
   const text = await res.text();
@@ -418,12 +430,18 @@ export const api = {
   getWikiPage: (slug) => get(`/api/wiki/page/${encodeURIComponent(slug)}`),
   getWikiGraph: () => get("/api/wiki/graph"),
 
-  sendChat: (message, sessionId, record) =>
-    post("/api/chat", { message, session_id: sessionId || null, record: !!record }),
-  endChat: (sessionId) => post("/api/chat/end", { session_id: sessionId }),
+  getRoom: () => get("/api/room"),
+  joinRoom: (name) => post("/api/room/join", { name }),
+  roomHeartbeat: (playerId) => post("/api/room/heartbeat", { player_id: playerId }),
+  leaveRoom: (playerId) => post("/api/room/leave", { player_id: playerId }),
+
+  sendChat: (message, sessionId, record, playerId) =>
+    post("/api/chat", { message, session_id: sessionId || null, record: !!record, player_id: playerId || null }),
+  endChat: (sessionId, playerId) => post("/api/chat/end", { session_id: sessionId, player_id: playerId || null }),
   getChatSession: (sessionId) => get(`/api/chat/${encodeURIComponent(sessionId)}`),
 
-  postInbox: (kind, content, url) => post("/api/inbox", { kind, content, url }),
+  postInbox: (kind, content, url, playerId) =>
+    post("/api/inbox", { kind, content, url, player_id: playerId || null }),
 
   getOutbox: (status) => get(`/api/outbox${status ? `?status=${encodeURIComponent(status)}` : ""}`),
   resolveOutbox: (id, formData) => postForm(`/api/outbox/${encodeURIComponent(id)}/resolve`, formData),
@@ -432,6 +450,7 @@ export const api = {
 // ---------------------------------------------------------------------------
 // Live updates: SSE with reconnect backoff, falling back to polling.
 // onState(stateObj) is called on every update, from either transport.
+// opts.onRoom(roomObj), if given, gets multiplayer room snapshots the same way.
 // Returns a function to stop the subscription.
 // ---------------------------------------------------------------------------
 
@@ -450,6 +469,7 @@ export function subscribeState(onState, opts = {}) {
       try {
         const state = await api.getState();
         onState(state, "poll");
+        if (opts.onRoom) opts.onRoom(await api.getRoom());
       } catch (_e) {
         // swallow; UI treats missing/stale updates via updated_at staleness check
       }
@@ -488,6 +508,14 @@ export function subscribeState(onState, opts = {}) {
       try {
         const state = JSON.parse(ev.data);
         onState(state, "sse");
+      } catch (_e) {
+        // ignore malformed event
+      }
+    });
+
+    es.addEventListener("room", (ev) => {
+      try {
+        if (opts.onRoom) opts.onRoom(JSON.parse(ev.data));
       } catch (_e) {
         // ignore malformed event
       }

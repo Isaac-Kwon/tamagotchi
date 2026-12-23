@@ -9,6 +9,7 @@
 import { api, subscribeState } from "./api.js";
 import { RoomScene } from "./room_scene.js";
 import { initPanels } from "./panels.js";
+import { createRoomClient, initRoomBar } from "./room.js";
 import { ROOM_WIDTH, ROOM_HEIGHT, mapAction, MOOD_LABEL_KO } from "./mapping.js";
 
 const DEFAULT_HEARTBEAT_MS = 30 * 60 * 1000; // matches config.example.json agent.heartbeat_minutes default
@@ -151,6 +152,7 @@ function configSections(c) {
   const webAct = g("web_actions");
   const know = g("knowledge");
   const obs = g("observer_requests");
+  const multi = g("multiplayer");
   const report = g("report");
   const web = g("web");
   const modeKo = agent.mode === "continuous" ? "연속" : agent.mode === "heartbeat" ? "하트비트" : (agent.mode || "—");
@@ -204,6 +206,11 @@ function configSections(c) {
       ["사용", cfgBool(obs.enabled)],
       ["최대 열림", `${obs.max_open}건`],
       ["첨부 최대", `${obs.max_attachment_mb} MB`],
+    ]],
+    ["멀티플레이", [
+      ["사용", cfgBool(multi.enabled)],
+      ["최대 인원", `${multi.max_players}명`],
+      ["접속 끊김 판정", `${multi.presence_timeout_seconds}초`],
     ]],
     ["일일 리포트", [
       ["생성 시각", report.time || "—"],
@@ -432,9 +439,16 @@ function boot() {
   // itself once its create() has fully run; we hold the reference here.
   let scene = null;
 
+  const roomClient = createRoomClient(api);
+  initRoomBar(document.getElementById("room-bar"), roomClient);
+  roomClient.start().catch(() => {
+    /* server unreachable — SSE/polling delivers the room once it is back */
+  });
+
   const panels = initPanels({
     root: panelsRoot,
     api,
+    roomClient,
     onChatStateChange: (isChatting) => {
       chattingOverride = isChatting;
       // Immediate local feedback: move the character to the door without
@@ -470,6 +484,15 @@ function boot() {
       if (inner) inner.style.filter = stale ? "grayscale(0.65) contrast(0.92)" : "none";
     }
 
+    // In multiplayer anyone's chat brings the character to the door, on every
+    // screen — not only on the screen of the person talking.
+    roomClient.onChange((room) => {
+      if (!room.enabled) return;
+      const changed = chattingOverride !== room.chat.active;
+      chattingOverride = room.chat.active;
+      if (changed && latestState) render();
+    });
+
     const unsubscribe = subscribeState(
       (state, transport) => {
         latestState = state;
@@ -479,7 +502,7 @@ function boot() {
         panels.refreshStats();
         panels.setOutboxBadge(state && state.open_requests ? state.open_requests : 0);
       },
-      { pollMs: 5000 }
+      { pollMs: 5000, onRoom: roomClient.apply }
     );
 
     // SSE only fires on state.json changes: a dead agent loop stops producing

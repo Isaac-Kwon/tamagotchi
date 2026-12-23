@@ -566,7 +566,8 @@ def test_get_config(client):
     body = r.json()
     assert set(body) == {
         "llm", "agent", "chat", "sandbox", "skills",
-        "web_actions", "knowledge", "observer_requests", "report", "web",
+        "web_actions", "knowledge", "observer_requests", "multiplayer",
+        "report", "web",
     }
     # A few representative values across sections.
     assert body["agent"]["mode"] in ("heartbeat", "continuous")
