@@ -7,7 +7,8 @@ uvicorn
 # FastAPI multipart form parsing — the outbox resolve endpoint accepts
 # multipart/form-data (status/note fields + an optional file upload).
 python-multipart
-mcp
+# 2.x removed the FastMCP server API that run_mcp.py uses; stay on 1.x.
+mcp<2
 # IANA timezone database — zoneinfo has no bundled DB on Windows (spec P5:
 # report scheduling uses Asia/Seoul via zoneinfo).
 tzdata
