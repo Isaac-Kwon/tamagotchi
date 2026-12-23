@@ -9,7 +9,10 @@
 import { api, subscribeState } from "./api.js";
 import { RoomScene } from "./room_scene.js";
 import { initPanels } from "./panels.js";
-import { ROOM_WIDTH, ROOM_HEIGHT, mapAction, MOOD_LABEL_KO } from "./mapping.js";
+import { initViews, initDock } from "./views.js";
+import { initJournalView } from "./journal_view.js";
+import { initDeviceView } from "./device_view.js";
+import { ROOM_WIDTH, ROOM_HEIGHT, mapAction, mapTraces, MOOD_LABEL_KO } from "./mapping.js";
 
 const DEFAULT_HEARTBEAT_MS = 30 * 60 * 1000; // matches config.example.json agent.heartbeat_minutes default
 const STALE_MULTIPLIER = 2;
@@ -89,11 +92,13 @@ function humanizeRelative(tsMs) {
 // --------------------------------------------------------------------------- #
 // theme (persisted; default light)
 // --------------------------------------------------------------------------- #
+let onThemeChange = null; // set once the room scene exists (night lighting)
 function applyTheme(theme) {
   const root = document.getElementById("soul-app");
   if (root) root.setAttribute("data-theme", theme);
   const btn = document.getElementById("btn-theme");
   if (btn) btn.textContent = theme === "light" ? "☾" : "☀";
+  if (onThemeChange) onThemeChange(theme);
 }
 
 function initTheme() {
@@ -413,6 +418,7 @@ function boot() {
     backgroundColor: "#f1e6d2",
     scene: [RoomScene],
     render: { pixelArt: true, antialias: false },
+    input: { mouse: { preventDefaultWheel: false }, touch: { capture: false } },
     // FIT the 960x600 scene into the responsive aspect-ratio room box.
     scale: {
       mode: Phaser.Scale.FIT,
@@ -426,15 +432,35 @@ function boot() {
 
   const panelsRoot = document.getElementById("panels-root");
   let chattingOverride = false;
+  let scene = null; // set by onReady (see below)
   // Reading game.scene.keys.room synchronously right after `new
   // Phaser.Game()` is unreliable (the scene manager boots asynchronously on
   // the next game step). room_scene.js instead emits "room-ready" with
   // itself once its create() has fully run; we hold the reference here.
-  let scene = null;
 
-  const panels = initPanels({
+  let panels = null;
+  const openTab = (id) => panels.activate(id);
+
+  const device = initDeviceView({ onOpenTab: openTab });
+  const journal = initJournalView({
+    root: document.getElementById("journal-view"),
+    api,
+    onOpenStep: (id) => panels.openStep(id),
+  });
+  const setDockBadge = initDock({ onOpen: openTab });
+  const views = initViews({
+    onChange: (view) => {
+      device.setActive(view === "device");
+      if (view === "journal") journal.refresh();
+      // The canvas box changed size: refresh Phaser's pointer mapping.
+      if (scene) requestAnimationFrame(() => game.scale.refresh());
+    },
+  });
+
+  panels = initPanels({
     root: panelsRoot,
     api,
+    onOpen: views.openDrawer,
     onChatStateChange: (isChatting) => {
       chattingOverride = isChatting;
       // Immediate local feedback: move the character to the door without
@@ -450,6 +476,25 @@ function boot() {
     scene.events.on("bubbleClick", (stepId) => {
       if (stepId) panels.openStep(stepId);
     });
+    scene.events.on("propClick", openTab);
+    onThemeChange = (theme) => scene.setNight(theme === "dark");
+    onThemeChange(document.getElementById("soul-app").dataset.theme);
+    game.scale.refresh();
+
+    // Clutter reflects what has really accumulated; refreshed on new steps only.
+    let tracesFor = null;
+    async function refreshTraces(state) {
+      const key = (state && state.last_step && state.last_step.id) || "none";
+      if (key === tracesFor) return;
+      tracesFor = key;
+      try {
+        const res = await api.getWikiPages();
+        const pages = Array.isArray(res) ? res : (res && res.pages) || [];
+        scene.setTraces(mapTraces({ wikiPages: pages.length, steps: (state && state.step_counter) || 0 }));
+      } catch (_e) {
+        tracesFor = null; // retry on the next event
+      }
+    }
 
     let latestState = null;
     let lastTransport = null;
@@ -464,6 +509,7 @@ function boot() {
         if (chattingOverride) effective.status = "chatting";
       }
       scene.applyState(effective);
+      device.applyState(effective);
       renderTopbar(effective, stale, lastTransport);
       renderStatusCard(effective, stale);
       const inner = document.getElementById("room-inner");
@@ -477,7 +523,11 @@ function boot() {
         render();
         panels.refreshRevealed();
         panels.refreshStats();
-        panels.setOutboxBadge(state && state.open_requests ? state.open_requests : 0);
+        const open = state && state.open_requests ? state.open_requests : 0;
+        panels.setOutboxBadge(open);
+        setDockBadge(open);
+        refreshTraces(state);
+        if (document.getElementById("soul-app").dataset.view === "journal") journal.refresh();
       },
       { pollMs: 5000 }
     );

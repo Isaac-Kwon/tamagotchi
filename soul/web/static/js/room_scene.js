@@ -14,6 +14,8 @@
 
 import {
   STATIONS,
+  PROPS,
+  WALL_HEIGHT,
   ROOM_WIDTH,
   ROOM_HEIGHT,
   mapAction,
@@ -45,6 +47,9 @@ const ANIMATION_ICON = {
 const FLOOR_COLOR = 0xdcc9a3;
 const FLOOR_LINE = 0xcbb488;
 const WALL_COLOR = 0xf1e6d2;
+const NIGHT_TINT = 0x6f78a8;
+const CHAR_SCALE = 2.1;
+const BOOK_COLORS = [0xd1495b, 0xedae49, 0x00798c, 0x30638e, 0x003d5b];
 const RUG_COLOR = 0xc97b63;
 const WOOD_DARK = 0x8a5a3b;
 const WOOD_LIGHT = 0xb98352;
@@ -70,11 +75,12 @@ export class RoomScene extends Phaser.Scene {
     this._generateTextures();
     this._drawRoom();
     this._createCharacter();
+    this._applyLight();
 
     this.overlay = this.add
       .rectangle(0, 0, ROOM_WIDTH, ROOM_HEIGHT, 0x000000, 0.35)
       .setOrigin(0, 0)
-      .setDepth(500)
+      .setDepth(15000)
       .setVisible(false);
 
     this.staleLabel = this.add
@@ -86,7 +92,7 @@ export class RoomScene extends Phaser.Scene {
         padding: { x: 8, y: 4 },
       })
       .setOrigin(0.5, 0)
-      .setDepth(501)
+      .setDepth(15001)
       .setVisible(false);
 
     // Tell main.js the scene instance exists and is fully built. Reading
@@ -171,17 +177,7 @@ export class RoomScene extends Phaser.Scene {
       g.fillRect(0, 0, 100, 130);
       g.fillStyle(0x6b4426, 1);
       for (let i = 1; i < 4; i++) g.fillRect(4, i * 32, 92, 4);
-      const bookColors = [0xd1495b, 0xedae49, 0x00798c, 0x30638e, 0x003d5b];
-      for (let row = 0; row < 3; row++) {
-        let x = 8;
-        for (let i = 0; i < 8; i++) {
-          const w = 6 + (i % 3) * 2;
-          const h = 24;
-          g.fillStyle(bookColors[(row + i) % bookColors.length], 1);
-          g.fillRect(x, row * 32 + 4, w, h);
-          x += w + 2;
-        }
-      }
+      // Books are separate sprites (setTraces): one per real wiki page.
     });
 
     // --- window (with laptop nook) ---
@@ -197,6 +193,42 @@ export class RoomScene extends Phaser.Scene {
       g.fillStyle(0xffffff, 1);
       g.fillCircle(30, 24, 8);
       g.fillCircle(65, 48, 6);
+    });
+
+    this._tex("window-night", 100, 80, (g) => {
+      g.fillStyle(WOOD_LIGHT, 1);
+      g.fillRect(0, 0, 100, 80);
+      g.fillStyle(0x1d2749, 1);
+      g.fillRect(8, 8, 84, 56);
+      g.fillStyle(0xf6e9b8, 1);
+      g.fillCircle(68, 24, 8);
+      [[20, 18], [36, 28], [24, 48], [62, 50], [82, 44]].forEach(([x, y]) => g.fillRect(x, y, 2, 2));
+      g.lineStyle(4, WOOD_DARK, 1);
+      g.strokeRect(8, 8, 84, 56);
+      g.lineBetween(50, 8, 50, 64);
+      g.lineBetween(8, 36, 92, 36);
+    });
+    this._tex("gift", 50, 42, (g) => {
+      g.fillStyle(0xc99a5b, 1);
+      g.fillRect(3, 14, 44, 28);
+      g.fillStyle(0xdcb274, 1);
+      g.fillRect(0, 6, 50, 10);
+      g.fillStyle(0x4f8a76, 1);
+      g.fillRect(21, 6, 8, 36);
+      g.fillCircle(19, 4, 4);
+      g.fillCircle(31, 4, 4);
+    });
+    for (let i = 0; i < 3; i++) {
+      this._tex(`book-${i}`, 6 + i * 2, 24, (g) => {
+        g.fillStyle(0xffffff, 1);
+        g.fillRect(0, 0, 6 + i * 2, 24);
+      });
+    }
+    this._tex("sheet", 26, 5, (g) => {
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(0, 0, 26, 4);
+      g.fillStyle(0xbdb59c, 1);
+      g.fillRect(0, 4, 26, 1);
     });
 
     // --- laptop prop (small, placed on rug near window) ---
@@ -383,34 +415,122 @@ export class RoomScene extends Phaser.Scene {
   // -------------------------------------------------------------------
 
   _drawRoom() {
+    this.tintables = []; // everything night lighting darkens
+    this.traceSprites = [];
+    this.night = false;
+
     for (let x = 0; x < ROOM_WIDTH; x += 32) {
-      for (let y = 0; y < ROOM_HEIGHT; y += 32) {
-        this.add.image(x, y, "tile-floor").setOrigin(0, 0).setDepth(0);
+      for (let y = WALL_HEIGHT; y < ROOM_HEIGHT; y += 32) {
+        this.tintables.push(this.add.image(x, y, "tile-floor").setOrigin(0, 0).setDepth(0));
       }
     }
+    // Back wall + skirting board, as tintable images so night applies to them.
+    this._tex("wall", 8, 8, (g) => {
+      g.fillStyle(WALL_COLOR, 1);
+      g.fillRect(0, 0, 8, 8);
+    });
+    this._tex("skirting", 8, 8, (g) => {
+      g.fillStyle(WOOD_LIGHT, 1);
+      g.fillRect(0, 0, 8, 8);
+    });
+    const strip = (key, y, h) =>
+      this.add.image(0, y, key).setOrigin(0, 0).setDisplaySize(ROOM_WIDTH, h).setDepth(1);
+    this.tintables.push(strip("wall", 0, WALL_HEIGHT), strip("skirting", WALL_HEIGHT - 10, 10));
 
-    const place = (key, station, depth, offsetY = 0) => {
-      const pos = STATIONS[station];
-      this.add.image(pos.x, pos.y + offsetY, key).setDepth(depth || Math.round(pos.y));
-    };
+    this.propLabel = this.add
+      .text(0, 0, "", {
+        fontFamily: "Pretendard Variable, sans-serif",
+        fontSize: "18px",
+        color: "#ffffff",
+        backgroundColor: "#2d271d",
+        padding: { x: 10, y: 5 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(20000)
+      .setVisible(false);
+    this._smoothText(this.propLabel);
 
-    this.add.image(STATIONS.window_rug.x, STATIONS.window_rug.y + 30, "rug").setDepth(1);
-    place("bed", "bed", 30);
-    place("desk", "desk", 30);
-    place("bookshelf", "bookshelf", 20, -30);
-    place("window", "window_rug", 5, -110);
-    place("computer", "computer", 30);
-    place("window", "window_laptop", 5, -70);
-    this.add.image(STATIONS.window_laptop.x - 10, STATIONS.window_laptop.y + 55, "laptop").setDepth(60);
-    place("workbench", "workbench", 30);
-    place("mailbox", "mailbox", 30);
-    place("door", "door", 5, -30);
+    this.propSprites = {};
+    for (const [key, p] of Object.entries(PROPS)) {
+      const flat = key === "rug" || p.y <= WALL_HEIGHT + 12; // on the floor / on the wall
+      const img = this.add.image(p.x, p.y, p.texture).setOrigin(0.5, 1).setScale(p.scale).setDepth(flat ? 2 : p.y);
+      img.setInteractive({ useHandCursor: true });
+      img.on("pointerover", () => {
+        const top = p.y - img.displayHeight;
+        this.propLabel.setText(p.label).setVisible(true);
+        const half = this.propLabel.width / 2 + 6;
+        this.propLabel.setPosition(
+          Phaser.Math.Clamp(p.x, half, ROOM_WIDTH - half),
+          Math.max(top - 4, this.propLabel.height + 6)
+        );
+      });
+      img.on("pointerout", () => this.propLabel.setVisible(false));
+      // pointerup + small travel, so scrolling the page by touch never opens a panel.
+      img.on("pointerup", (pointer) => {
+        if (pointer.getDistance() < 12) this.events.emit("propClick", p.tab);
+      });
+      this.propSprites[key] = img;
+      this.tintables.push(img);
+    }
+    const win = PROPS.window;
+    this.tintables.push(this.add.image(win.x, win.y - 6, "laptop").setOrigin(0.5, 1).setScale(1.5).setDepth(3));
 
     // desk "wiki note" prop, hidden by default, shimmered on wiki_ops.
     this.wikiNoteProp = this.add
-      .image(STATIONS.desk.x + 40, STATIONS.desk.y - 30, "icon-note")
-      .setDepth(1000)
+      .image(PROPS.desk.x + 62, PROPS.desk.y - 88, "icon-note")
+      .setOrigin(0.5, 1)
+      .setScale(1.5)
+      .setDepth(PROPS.desk.y + 1)
       .setVisible(false);
+  }
+
+  /** Text stays readable although the rest of the canvas is nearest-neighbour. */
+  _smoothText(t) {
+    t.setResolution(2);
+    t.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  }
+
+  /** Redraw the accumulated clutter ({books, papers} from mapping.mapTraces). */
+  setTraces({ books, papers }) {
+    this.traceSprites.forEach((o) => o.destroy());
+    this.traceSprites = [];
+    const add = (x, y, key, scale, depth, base) => {
+      const img = this.add.image(x, y, key).setOrigin(0, 1).setScale(scale).setDepth(depth);
+      img.baseTint = base;
+      this.traceSprites.push(img);
+    };
+    const shelf = PROPS.bookshelf;
+    const left = shelf.x - 50 * shelf.scale;
+    const top = shelf.y - 130 * shelf.scale;
+    for (let i = 0; i < books; i++) {
+      const row = Math.floor(i / 8);
+      const col = i % 8;
+      let x = 8;
+      for (let k = 0; k < col; k++) x += 8 + (k % 3) * 2;
+      add(left + x * shelf.scale, top + (row * 32 + 31) * shelf.scale, `book-${col % 3}`, shelf.scale, shelf.y + 1, BOOK_COLORS[(row + col) % BOOK_COLORS.length]);
+    }
+    const desk = PROPS.desk;
+    const deskTop = desk.y - 50 * desk.scale;
+    for (let i = 0; i < papers; i++) {
+      add(desk.x + 34 + (i % 2) * 3, deskTop - i * 7, "sheet", 1.6, desk.y + 1, 0xffffff);
+    }
+    this._applyLight();
+  }
+
+  /** Night lighting follows the dark theme. */
+  setNight(on) {
+    this.night = !!on;
+    this.propSprites.window.setTexture(this.night ? "window-night" : "window");
+    this._applyLight();
+  }
+
+  _applyLight() {
+    this.tintables.forEach((o) => (this.night ? o.setTint(NIGHT_TINT) : o.clearTint()));
+    this.traceSprites.forEach((o) => {
+      const c = Phaser.Display.Color.IntegerToColor(o.baseTint);
+      o.setTint(this.night ? Phaser.Display.Color.GetColor(c.red * 0.44, c.green * 0.47, c.blue * 0.66) : o.baseTint);
+    });
+    if (this.charBody) this.night ? this.charBody.setTint(0xd8dbf2) : this.charBody.clearTint();
   }
 
   // -------------------------------------------------------------------
@@ -423,20 +543,23 @@ export class RoomScene extends Phaser.Scene {
     this.charBody = this.add.image(0, 0, "char-body").setOrigin(0.5, 1);
     this.charIcon = this.add.image(14, -46, "icon-pencil").setOrigin(0.5, 1).setVisible(false);
     this.faceGfx = this.add.graphics();
+    this.charIcon.setScale(1.2);
     this.character.add([this.charBody, this.faceGfx, this.charIcon]);
-    this.character.setDepth(9999);
+    this.character.setScale(CHAR_SCALE).setDepth(start.y);
 
-    this.bubbleContainer = this.add.container(0, -70);
+    // Counter-scaled so the text keeps its own size on the enlarged character.
+    this.bubbleContainer = this.add.container(0, 0).setScale(1 / CHAR_SCALE);
     this.bubbleBg = this.add.graphics();
     this.bubbleTextObj = this.add
       .text(0, 0, "", {
-        fontFamily: "sans-serif",
-        fontSize: "13px",
+        fontFamily: "Pretendard Variable, sans-serif",
+        fontSize: "19px",
         color: "#222222",
-        wordWrap: { width: 180 },
+        wordWrap: { width: 270 },
         align: "center",
       })
       .setOrigin(0.5, 0.5);
+    this._smoothText(this.bubbleTextObj);
     this.bubbleContainer.add([this.bubbleBg, this.bubbleTextObj]);
     this.bubbleContainer.setVisible(false);
     this.character.add(this.bubbleContainer);
@@ -454,7 +577,7 @@ export class RoomScene extends Phaser.Scene {
   _startBob() {
     if (this._bobTween) this._bobTween.stop();
     this._bobTween = this.tweens.add({
-      targets: this.charBody,
+      targets: [this.charBody, this.faceGfx],
       y: -3,
       duration: 650,
       yoyo: true,
@@ -467,34 +590,35 @@ export class RoomScene extends Phaser.Scene {
     const style = INTEREST_TIER_STYLE[tier] || INTEREST_TIER_STYLE.neutral;
     const g = this.faceGfx;
     g.clear();
+    // Coordinates are relative to the body's bottom centre (its origin).
     g.fillStyle(0x2b2b2b, 1);
     // eyes
     if (tier === "droop") {
-      g.fillCircle(12, -32, 1.6);
-      g.fillCircle(22, -32, 1.6);
+      g.fillCircle(-4, -32, 1.6);
+      g.fillCircle(4, -32, 1.6);
     } else {
-      g.fillCircle(12, -33, 2);
-      g.fillCircle(22, -33, 2);
+      g.fillCircle(-4, -34, 2);
+      g.fillCircle(4, -34, 2);
     }
     // mouth
-    g.lineStyle(2, 0x2b2b2b, 1);
+    g.lineStyle(1.5, 0x2b2b2b, 1);
     if (style.mouth === "frown") {
       // Short top arc (200deg -> 340deg through 270deg/"up"), clockwise
       // (default direction): dips up in the middle, corners down = frown.
       // NOTE: anticlockwise=true here would trace the *long* way around
       // (~220 degrees) instead of the intended ~140 degree top arc.
       g.beginPath();
-      g.arc(17, -25, 5, Phaser.Math.DegToRad(200), Phaser.Math.DegToRad(340));
+      g.arc(0, -23, 4, Phaser.Math.DegToRad(200), Phaser.Math.DegToRad(340));
       g.strokePath();
     } else if (style.mouth === "flat") {
-      g.lineBetween(12, -24, 22, -24);
+      g.lineBetween(-3, -27, 3, -27);
     } else if (style.mouth === "smile") {
       g.beginPath();
-      g.arc(17, -28, 5, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160));
+      g.arc(0, -30, 4, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160));
       g.strokePath();
     } else if (style.mouth === "bigsmile") {
       g.beginPath();
-      g.arc(17, -29, 6, Phaser.Math.DegToRad(10), Phaser.Math.DegToRad(170));
+      g.arc(0, -31, 5, Phaser.Math.DegToRad(10), Phaser.Math.DegToRad(170));
       g.strokePath();
     }
 
@@ -538,7 +662,10 @@ export class RoomScene extends Phaser.Scene {
       y: pos.y,
       duration,
       ease: "Sine.easeInOut",
-      onUpdate: () => this.character.setDepth(Math.round(this.character.y)),
+      onUpdate: () => {
+        this.character.setDepth(Math.round(this.character.y));
+        this._placeBubble();
+      },
     });
   }
 
@@ -571,9 +698,11 @@ export class RoomScene extends Phaser.Scene {
       return;
     }
     this.bubbleTextObj.setText(text.length > 120 ? text.slice(0, 117) + "…" : text);
-    const b = this.bubbleTextObj.getBounds();
-    const w = Math.max(60, b.width + 20);
-    const h = Math.max(28, b.height + 16);
+    // Local size (getBounds() would include the character's scale).
+    const w = Math.max(60, this.bubbleTextObj.width + 28);
+    const h = Math.max(36, this.bubbleTextObj.height + 20);
+    this._bubbleSize = { w, h };
+    this._placeBubble();
     this.bubbleBg.clear();
     this.bubbleBg.fillStyle(0xffffff, 0.95);
     this.bubbleBg.lineStyle(1.5, 0x333333, 1);
@@ -587,11 +716,21 @@ export class RoomScene extends Phaser.Scene {
     }, SPEECH_BUBBLE_MS);
   }
 
+  /** Keep the bubble above the head but inside the room, wherever it walks. */
+  _placeBubble() {
+    if (!this._bubbleSize) return;
+    const { w, h } = this._bubbleSize;
+    const cx = Phaser.Math.Clamp(this.character.x, w / 2 + 8, ROOM_WIDTH - w / 2 - 8);
+    const above = this.character.y - 74 * CHAR_SCALE - h / 2;
+    const cy = Math.max(above, h / 2 + 8);
+    this.bubbleContainer.setPosition((cx - this.character.x) / CHAR_SCALE, (cy - this.character.y) / CHAR_SCALE);
+  }
+
   _playOneShotEffect(effect) {
     if (!effect) return;
     switch (effect.kind) {
       case "bulb-spark": {
-        const icon = this.add.image(this.character.x, this.character.y - 80, "icon-bulb").setDepth(10001);
+        const icon = this.add.image(this.character.x, this.character.y - 130, "icon-bulb").setDepth(10001);
         this.tweens.add({
           targets: icon,
           y: icon.y - 20,
@@ -603,7 +742,7 @@ export class RoomScene extends Phaser.Scene {
       }
       case "bang-relocate": {
         const bang = this.add
-          .text(this.character.x, this.character.y - 90, "!", {
+          .text(this.character.x, this.character.y - 130, "!", {
             fontFamily: "sans-serif",
             fontSize: "28px",
             color: "#e0463c",

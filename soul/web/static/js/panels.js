@@ -95,7 +95,7 @@ const MOOD_TOKEN = {
 };
 const MOOD_KEYS = ["curious", "excited", "neutral", "calm", "bored", "frustrated", "tired", "proud"];
 
-function moodToken(mood) {
+export function moodToken(mood) {
   return MOOD_TOKEN[mood] || "--m-calm";
 }
 function moodLabelKo(mood) {
@@ -107,7 +107,7 @@ const DECISION_ORDER = ["deepen", "new", "shelve", "abandon"];
 const DECISION_TOKEN = { deepen: "--d-deepen", new: "--d-new", shelve: "--d-shelve", abandon: "--d-abandon" };
 const DECISION_LABEL = { deepen: "몰입 deepen", new: "새 시도 new", shelve: "보류 shelve", abandon: "그만둠 abandon" };
 
-function decisionChip(decision) {
+export function decisionChip(decision) {
   const tok = DECISION_TOKEN[decision];
   if (!tok) {
     return el("span", {
@@ -134,7 +134,7 @@ const ACTION_LABEL_KO = {
   idle: "어슬렁",
   chatting: "대화",
 };
-function actionLabelKo(a) {
+export function actionLabelKo(a) {
   if (!a) return "-";
   if (typeof a === "string" && a.startsWith("skill:")) return "스킬:" + a.slice(6);
   return ACTION_LABEL_KO[a] || a;
@@ -200,7 +200,7 @@ function tabStyle(active) {
     : base + "background:var(--panel);color:var(--ink-soft);border:1px solid var(--line-soft);font-weight:400";
 }
 
-export function initPanels({ root, api, onChatStateChange }) {
+export function initPanels({ root, api, onChatStateChange, onOpen }) {
   injectHoverStyle();
   root.innerHTML = "";
   const tabBar = el("nav", { style: NAV_STYLE });
@@ -257,6 +257,15 @@ export function initPanels({ root, api, onChatStateChange }) {
   refreshBtn.appendChild(document.createTextNode(" 새로고침"));
   tabBar.appendChild(refreshBtn);
 
+  // Deep-linkable tabs: #wiki, #stats, ... survive a reload / can be shared.
+  function setHash(id) {
+    try {
+      history.replaceState(null, "", "#" + id);
+    } catch (_e) {
+      /* ignore (e.g. sandboxed iframe) */
+    }
+  }
+
   function refreshActive() {
     spinCount++;
     refreshGlyph.style.transform = `rotate(${spinCount * 360}deg)`;
@@ -267,17 +276,18 @@ export function initPanels({ root, api, onChatStateChange }) {
     }
   }
 
-  function activate(id) {
-    if (activeId === id) return;
+  // `initial` = the boot-time selection: it must not open the drawer or touch
+  // the URL (views.js would then reopen the drawer on every reload).
+  function activate(id, initial = false) {
+    if (!initial && onOpen) onOpen();
+    if (activeId === id) {
+      if (!initial) setHash(id);
+      return;
+    }
     activeId = id;
     Object.entries(sections).forEach(([k, node]) => (node.style.display = k === id ? "" : "none"));
     Object.entries(buttons).forEach(([k, btn]) => (btn.style.cssText = tabStyle(k === id)));
-    // Deep-linkable tabs: #wiki, #stats, ... survive a reload / can be shared.
-    try {
-      history.replaceState(null, "", "#" + id);
-    } catch (_e) {
-      /* ignore (e.g. sandboxed iframe) */
-    }
+    if (!initial) setHash(id);
     const loader = loaders[id];
     if (loader && !loader._loaded) {
       loader._loaded = true;
@@ -472,9 +482,19 @@ export function initPanels({ root, api, onChatStateChange }) {
     };
 
     loaders.step = {
-      _loaded: true,
-      load() {
-        if (currentStepId) openStepDetail(currentStepId);
+      // Nothing picked yet: show the latest step instead of an empty panel.
+      async load() {
+        if (currentStepId) {
+          openStepDetail(currentStepId);
+          return;
+        }
+        try {
+          const res = await api.getSteps(1);
+          const latest = (Array.isArray(res) ? res : (res && res.steps) || [])[0];
+          if (latest && !currentStepId && activeId === "step") openStepDetail(latest.id);
+        } catch (_e) {
+          /* keep the empty-state hint */
+        }
       },
     };
   }
@@ -501,7 +521,7 @@ export function initPanels({ root, api, onChatStateChange }) {
     const historyList = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
     aside.appendChild(historyList);
 
-    sec.appendChild(el("div", { style: "display:grid;grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);gap:var(--sp-5)" }, [leftArticle, aside]));
+    sec.appendChild(el("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--sp-5)" }, [leftArticle, aside]));
 
     function renderSoulProse(content) {
       soulBody.innerHTML = "";
@@ -1492,7 +1512,8 @@ export function initPanels({ root, api, onChatStateChange }) {
 
   // default tab: a valid #hash deep-link wins, else the step tab
   const hashTab = (location.hash || "").slice(1);
-  activate(ALL_TAB_IDS.includes(hashTab) ? hashTab : "step");
+  const linked = ALL_TAB_IDS.includes(hashTab);
+  activate(linked ? hashTab : "journal", !linked);
 
   const panels = {
     openStep: (stepId) => openStepDetail(stepId),

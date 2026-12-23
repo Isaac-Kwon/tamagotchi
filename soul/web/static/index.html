@@ -48,27 +48,19 @@ html,body{margin:0;padding:0}
 .panel-col{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 /* Phaser canvas fills the aspect-ratio room box (main.js sets Scale.FIT). */
 #game-container{position:absolute;inset:0}
-#game-container canvas{width:100%!important;height:100%!important;image-rendering:pixelated}
-@media (max-width:1180px){
-  .honesty-text{display:none !important}
-}
-@media (max-width:860px){
-  .layout-main{display:flex !important;flex-direction:column !important;height:auto !important;overflow:visible !important}
-  .room-col{max-width:none !important}
-  .panel-col{min-height:70vh}
-  .topbar-thread{display:none !important}
-}
+#game-container canvas{width:100%!important;height:100%!important}
 </style>
+<link rel="stylesheet" href="./css/views.css">
 </head>
 <body>
-<div class="soul-app" id="soul-app" data-theme="light" style="min-height:100vh;background:var(--bg);color:var(--ink);font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;font-size:var(--fs-md);line-height:1.55;display:flex;flex-direction:column">
+<div class="soul-app" id="soul-app" data-theme="light" data-view="room" data-drawer="closed" style="min-height:100vh;background:var(--bg);color:var(--ink);font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;font-size:var(--fs-md);line-height:1.55;display:flex;flex-direction:column">
 
   <!-- ===== 상단 바 (main.js fills the dynamic parts by id) ===== -->
-  <header style="display:flex;align-items:center;gap:var(--sp-3);padding:10px var(--sp-4);min-height:54px;background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0;box-sizing:border-box;min-width:0">
+  <header class="topbar" style="display:flex;align-items:center;gap:var(--sp-3);padding:10px var(--sp-4);min-height:54px;background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0;box-sizing:border-box;min-width:0">
     <div style="display:flex;align-items:center;gap:var(--sp-2);flex-shrink:0">
-      <div style="width:26px;height:26px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--line);display:grid;place-items:center;font-size:13px">◕</div>
+      <div class="brand-mark" style="width:26px;height:26px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--line);display:grid;place-items:center;font-size:13px">◕</div>
       <strong class="chip" style="font-size:var(--fs-lg);letter-spacing:-.01em">영혼 다마고치</strong>
-      <span class="chip" style="font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-faint)">soul-01</span>
+      <span class="chip soul-id" style="font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-faint)">soul-01</span>
     </div>
     <div style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm);min-width:0;flex:1;overflow:hidden">
       <span id="status-chip" class="chip" style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--line-soft);flex-shrink:0">
@@ -77,8 +69,13 @@ html,body{margin:0;padding:0}
       <span id="topbar-thread" class="topbar-thread" style="color:var(--ink-soft);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
       <span id="next-wake" class="chip" style="color:var(--ink-soft);flex-shrink:0"></span>
     </div>
+    <div class="view-switch" role="group" aria-label="보기 모드">
+      <button data-view-btn="room" aria-pressed="true">방</button>
+      <button data-view-btn="journal" aria-pressed="false">일지</button>
+      <button data-view-btn="device" aria-pressed="false">기기</button>
+    </div>
     <div style="display:flex;align-items:center;gap:var(--sp-3);flex-shrink:0">
-      <button id="btn-config" title="설정 보기" style="display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px;color:var(--ink-soft);font-size:var(--fs-xs)">⚙ 설정</button>
+      <button id="btn-config" title="설정 보기" aria-label="설정 보기" style="display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px;color:var(--ink-soft);font-size:var(--fs-xs)">⚙ <span class="config-text">설정</span></button>
       <button id="btn-honesty" title="이 존재는 자기주도적 흥미를 시뮬레이션합니다 — 자세히 보기" style="display:inline-flex;align-items:center;gap:6px;background:none;border:none;padding:4px 2px;color:var(--ink-soft);font-size:var(--fs-xs)">
         <span style="width:15px;height:15px;border-radius:50%;border:1px solid var(--ink-faint);display:inline-grid;place-items:center;font-size:10px;font-style:italic;font-family:Georgia,serif;flex-shrink:0">i</span>
         <span class="honesty-text">이 존재는 자기주도적 흥미를 시뮬레이션합니다</span>
@@ -102,29 +99,52 @@ html,body{margin:0;padding:0}
     </div>
   </div>
 
-  <!-- ===== 본문 ===== -->
-  <div class="layout-main" style="display:grid;grid-template-columns:minmax(400px,46%) minmax(0,1fr);gap:var(--sp-4);padding:var(--sp-4);flex:1;min-height:0;height:calc(100vh - 54px);overflow:hidden;box-sizing:border-box">
-
-    <!-- 방 컬럼 -->
-    <div class="room-col" style="display:flex;flex-direction:column;gap:var(--sp-3);min-width:0;overflow-y:auto;scrollbar-gutter:stable">
-      <div style="position:relative;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)">
-        <!-- aspect-ratio 960/600 inner box; Phaser mounts into #game-container and
-             fills it. main.js sets #room-inner filter:grayscale(...) when stale. -->
-        <div id="room-inner" style="position:relative;aspect-ratio:960/600;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:repeating-linear-gradient(45deg,var(--panel-2) 0 14px,var(--panel-3) 14px 28px)">
-          <div id="game-container"></div>
+  <!-- ===== 본문 — 어떤 보기가 보일지는 data-view / data-drawer + css/views.css ===== -->
+  <main class="layout-main">
+    <div class="view-area">
+      <!-- 방 (방 보기의 주인공, 일지 보기에서는 곁의 작은 창) -->
+      <div class="room-col">
+        <div class="room-frame">
+          <!-- aspect-ratio 960/600 inner box; Phaser mounts into #game-container and
+               fills it. main.js sets #room-inner filter:grayscale(...) when stale. -->
+          <div id="room-inner" style="position:relative;aspect-ratio:960/600;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel-2)">
+            <div id="game-container"></div>
+          </div>
+          <nav id="dock" class="dock" aria-label="방 안의 물건"></nav>
         </div>
-        <div style="display:flex;justify-content:center;margin-top:8px">
-          <span style="font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink-faint);border:1px solid var(--line);border-radius:4px;padding:2px 10px;background:var(--panel)">TERRARIUM · SOUL-01</span>
-        </div>
+        <!-- 방 아래 상태 카드 — main.js render()가 last_step / stale로 채움 -->
+        <div id="status-card"></div>
       </div>
 
-      <!-- 방 아래 상태 카드 — main.js render()가 last_step / stale로 채움 -->
-      <div id="status-card" style="background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--radius);padding:var(--sp-4);box-shadow:var(--shadow)"></div>
+      <!-- 일지 — journal_view.js -->
+      <section id="journal-view" aria-label="관찰 일지"></section>
+
+      <!-- 기기 — device_view.js -->
+      <section id="device-view" aria-label="레트로 기기">
+        <div class="device">
+          <span class="device-name">영혼 다마고치</span>
+          <div class="device-bezel">
+            <div id="lcd" class="lcd" data-page="home">
+              <div id="lcd-tabs" class="lcd-tabs" aria-hidden="true"></div>
+              <canvas id="lcd-canvas" aria-hidden="true"></canvas>
+              <div id="lcd-text" class="lcd-text" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="device-buttons">
+            <button id="dev-a">다음</button>
+            <button id="dev-b">자세히</button>
+            <button id="dev-c">처음</button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <!-- 패널 컬럼 — panels.js가 탭바+11패널을 내부에 그림 -->
-    <div id="panels-root" class="panel-col"></div>
-  </div>
+    <!-- 서랍 — panels.js가 탭바+11패널을 내부에 그림 -->
+    <aside id="drawer" aria-label="자세한 기록">
+      <button id="drawer-close">닫기</button>
+      <div id="panels-root" class="panel-col"></div>
+    </aside>
+  </main>
 </div>
 
 <script type="module" src="./js/main.js"></script>
