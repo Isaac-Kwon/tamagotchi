@@ -14,7 +14,7 @@ README.md 참고. 표와 필드는 실제 코드를 읽고 작성했다. PLAN.md
 |---|---|
 | `run_agent.py` | 에이전트 루프 진입점. 기본은 장기 실행 스케줄러. `--once`는 스텝 1회, `--mock`은 FakeLLM. `agent.lock`을 프로세스 생존 기간 내내 보유. |
 | `run_web.py` | API 서버 진입점(uvicorn). `--mock`이면 대화 응답도 FakeLLM 사용. |
-| `run_mcp.py` | 읽기 전용 지식 MCP 서버 진입점(stdio). `--data-dir`, `--allow-index-rebuild`(옵트인, 파생 인덱스만 재빌드). |
+| `run_mcp.py` | 지식 MCP 서버 진입점(stdio). 기본은 읽기 전용. `--data-dir`, `--allow-index-rebuild`(옵트인, 파생 인덱스만 재빌드), `--allow-observer`(옵트인, 관찰자용 쓰기 도구 2개 추가). |
 | `config.example.json` | 커밋되는 설정 템플릿. `config.json`은 `.gitignore` 대상. |
 | `requirements.txt` | `httpx`, `fastapi`, `uvicorn`, `mcp`, `tzdata`(Windows에서 `zoneinfo` 보완). |
 | `scripts/start_agent.ps1` / `start_web.ps1` | 크래시 시 지수 백오프로 자동 재시작하는 PowerShell 래퍼. Windows 네이티브 venv 전제. |
@@ -64,7 +64,7 @@ README.md 참고. 표와 필드는 실제 코드를 읽고 작성했다. PLAN.md
 |---|---|---|
 | `wiki.py` | 위키 원본(md) CRUD + `[[링크]]` 파싱 + SQLite FTS5 인덱스(파생, 항상 재빌드 가능) + git 커밋. | `write_page`, `read_page`, `search`, `graph`, `backlinks`, `rebuild_index`, `ensure_index` |
 | `tools.py` | ACT 도구 루프용 function-calling 스키마 + 디스패처(위키/웹/스킬/관찰자 요청 도구 통합). | `act_tools`, `dispatch`, `WIKI_TOOLS`, `WEB_TOOLS`, `SKILL_TOOLS`, `OUTBOX_TOOLS` |
-| `mcp_server.py` | 읽기 전용 MCP 서버(`mcp` SDK, stdio). SQLite도 `mode=ro`로만 연결. | `build_server`, `serve_stdio`, `wiki_search`, `wiki_read`, `wiki_list`, `read_soul`, `query_journal`, `read_report`, `read_transcript` |
+| `mcp_server.py` | MCP 서버(`mcp` SDK, stdio). `--allow-observer`가 없으면 읽기 전용. SQLite도 `mode=ro`로만 연결. | `build_server`, `serve_stdio`, `wiki_search`, `wiki_read`, `wiki_list`, `read_soul`, `query_journal`, `read_report`, `read_transcript`, `list_requests`, `leave_message`, `respond_to_request` |
 
 ### `soul/web/` — API 서버 + 정적 클라이언트
 

@@ -60,7 +60,8 @@ def _next_inbox_id(existing: list[dict[str, Any]]) -> int:
 
 def append_pending(paths: DataPaths, text: str, *, kind: str = "message",
                    meta: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Append one observer message to the pending queue (used by the web layer).
+    """Append one observer message to the pending queue (used by the web layer
+    and by the MCP server's ``leave_message``).
 
     Returns the stored record (with its assigned ``id`` and timestamp).
     """

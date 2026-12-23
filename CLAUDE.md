@@ -65,10 +65,12 @@ and `FakeLLM` stand in for the real LLM/HTTP; see "Test conventions" below.
   `outbox/resolutions.jsonl` (append) plus attachment files under
   `outbox/attachments/` (create-only), via the resolve endpoint.
   `outbox/requests.jsonl` and `outbox/seen.json` belong to the agent loop;
-  the split keeps every outbox file single-writer (`soul/storage/outbox.py`)
+  the split keeps agent-side and observer-side files apart (`soul/storage/outbox.py`)
   — the web layer never rewrites a file, and status is derived by joining
   the two append-only logs. The MCP server
-  (`soul/knowledge/mcp_server.py`) is **strictly read-only** — it opens the
+  (`soul/knowledge/mcp_server.py`) is **read-only by default**; only `--allow-observer`
+  lets it append to `inbox/pending.jsonl` and `outbox/resolutions.jsonl`,
+  through the same lock-guarded functions the web uses. It opens the
   wiki SQLite index with `mode=ro` and never rebuilds it unless
   `--allow-index-rebuild` is explicitly passed. Do not add new writes to the
   web or MCP layers without re-reading `DESIGN.md` §11 first.

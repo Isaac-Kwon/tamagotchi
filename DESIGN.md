@@ -291,9 +291,13 @@ to `chat/recorded.jsonl` (`web/chatlog.py`), the preemption signal
 `control/chat.json` (`storage/control.py`), and appending observer
 resolutions to `outbox/resolutions.jsonl` plus create-only attachment files
 under `outbox/attachments/` (`storage/outbox.append_resolution`, the resolve
-endpoint). The MCP server (`run_mcp.py`) writes not even these four — it is
-**strictly read-only**, and opens the wiki index only via a `mode=ro` SQLite
-connection. The inbox avoids contention with a protocol of "the web only
+endpoint). The MCP server (`run_mcp.py`) writes not even these four by
+default, and opens the wiki index only via a `mode=ro` SQLite connection. With
+`--allow-observer` it gains two of the four, the inbox append and the outbox
+resolution append, so that an external AI can be an observer in the same sense a
+human is. It calls the same lock-guarded functions as the web, inbox records
+carry `meta.via: "mcp"`, and the agent's context shows them no differently. It
+is opt-in so that a diagnostic registration cannot influence the agent. The inbox avoids contention with a protocol of "the web only
 appends; the agent atomically moves pending→delivered at step start"
 (`storage/inbox.py`, `O_CREAT|O_EXCL` advisory lock).
 

@@ -24,7 +24,7 @@ import pytest
 from soul.knowledge import mcp_server as ms
 from soul.knowledge import wiki
 from soul.paths import DataPaths
-from soul.storage import journal
+from soul.storage import inbox, journal, outbox
 
 
 # --------------------------------------------------------------------------- #
@@ -256,7 +256,7 @@ def test_mcp_roundtrip_over_client_session(seeded):
             names = {t.name for t in tools.tools}
             assert names == {
                 "wiki_search", "wiki_read", "wiki_list", "read_soul",
-                "query_journal", "read_report", "read_transcript",
+                "query_journal", "read_report", "read_transcript", "list_requests",
             }
 
             result = await client.call_tool("read_soul", {})
@@ -276,3 +276,80 @@ def test_mcp_roundtrip_over_client_session(seeded):
             assert result.structuredContent["result"][0]["id"] == "step-000002"
 
     anyio.run(_run)
+
+
+# --------------------------------------------------------------------------- #
+# Observer tools (--allow-observer)
+# --------------------------------------------------------------------------- #
+def test_list_requests_filters_by_status(data_paths):
+    outbox.append_request(data_paths, "first")
+    outbox.append_request(data_paths, "second")
+    outbox.append_resolution(data_paths, "req-0001", "declined")
+    assert [r["text"] for r in ms.list_requests(data_paths)] == ["second"]
+    assert len(ms.list_requests(data_paths, None)) == 2
+    assert "error" in ms.list_requests(data_paths, "nope")
+
+
+def test_leave_message_reaches_the_inbox(data_paths):
+    assert ms.leave_message(data_paths, "  hello  ")["id"] == "in-0001"
+    (message,) = inbox.drain(data_paths)
+    assert message["text"] == "hello"
+    assert message["meta"] == {"via": "mcp"}
+
+
+def test_leave_message_rejects_empty_text_and_missing_data_dir(data_paths, tmp_path):
+    assert "error" in ms.leave_message(data_paths, "  ")
+    missing = tmp_path / "typo"
+    assert "error" in ms.leave_message(DataPaths(missing), "hi")
+    assert not missing.exists()
+
+
+def test_respond_to_request_reaches_the_agent(data_paths):
+    outbox.append_request(data_paths, "what is it like outside?")
+    assert ms.respond_to_request(data_paths, "req-0001", "resolved", "raining") == {
+        "id": "req-0001", "status": "resolved",
+    }
+    (seen,) = outbox.drain_new_resolutions(data_paths, home_dir=data_paths.home_dir)
+    assert (seen["status"], seen["note"]) == ("resolved", "raining")
+
+
+def test_respond_to_request_errors_write_nothing(data_paths):
+    outbox.append_request(data_paths, "x")
+    assert "error" in ms.respond_to_request(data_paths, "req-0001", "ignored")
+    assert "error" in ms.respond_to_request(data_paths, "req-9999", "resolved")
+    assert not data_paths.outbox_resolutions.exists()
+    ms.respond_to_request(data_paths, "req-0001", "declined")
+    assert "error" in ms.respond_to_request(data_paths, "req-0001", "resolved")
+    assert ms.list_requests(data_paths, "declined")[0]["id"] == "req-0001"
+
+
+def test_run_mcp_stdio_observer_flag(data_paths):
+    """The real entry point over stdio: write tools exist only with the flag."""
+    import sys
+    from pathlib import Path
+
+    import anyio
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    script = Path(__file__).resolve().parent.parent / "run_mcp.py"
+
+    async def _run(*flags):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=[str(script), "--data-dir", str(data_paths.root), *flags],
+        )
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            names = {t.name for t in (await client.list_tools()).tools}
+            result = await client.call_tool("leave_message", {"text": "hi"})
+            return names, result.isError
+
+    names, is_error = anyio.run(_run)
+    assert not names & {"leave_message", "respond_to_request"}
+    assert is_error and not inbox.has_pending(data_paths)
+
+    names, is_error = anyio.run(_run, "--allow-observer")
+    assert {"leave_message", "respond_to_request"} <= names
+    assert not is_error
+    assert [m["text"] for m in inbox.peek_pending(data_paths)] == ["hi"]
