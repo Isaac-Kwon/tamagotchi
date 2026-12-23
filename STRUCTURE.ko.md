@@ -76,7 +76,14 @@ README.md 참고. 표와 필드는 실제 코드를 읽고 작성했다. PLAN.md
 | `chat.py` | 대화 세션(인메모리) + LLM 직접 호출 + 선점 신호 발행 + 기록 토글. API 서버에 허용된 네 가지 쓰기 중 하나. | `ChatManager`, `ChatSession`, `build_chat_messages` |
 | `chatlog.py` | `record=true`인 대화만 `chat/recorded.jsonl`에 append. | `append_turn`, `read_all` |
 | `gitview.py` | SOUL.md의 git 로그/커밋별 diff를 읽기 전용으로 노출. 영혼의 성장 이력. | `soul_history`, `soul_diff`, `soul_updated_at` |
-| `static/` | Phaser 3(CDN) 기반 웹 클라이언트. API의 여러 클라이언트 중 하나. 모바일 앱 등 다른 클라이언트도 같은 API 사용 가능. | `index.html`, `js/{main,api,room_scene,mapping,panels}.js` |
+| `static/` | Phaser 3(CDN) 기반 웹 클라이언트. API의 여러 클라이언트 중 하나. 모바일 앱 등 다른 클라이언트도 같은 API 사용 가능. | `index.html`, `css/views.css`, `js/{main,api,views,room_scene,journal_view,device_view,mapping,panels,markdown}.js` |
+
+같은 API 데이터를 보는 보기 모드가 세 가지 있고, 상단 바에서 전환한다(`#soul-app`의
+`data-view`, 브라우저별로 기억): **방**(`room_scene.js`, 물건을 누르면 패널이 열림),
+**일지**(`journal_view.js`, 스텝 피드), **기기**(`device_view.js`, 레트로 휴대 기기).
+11개 상세 패널(`panels.js`)은 세 모드가 공유하는 서랍 안에 있다(`views.js`,
+`css/views.css`). 책장의 책과 책상의 종이는 실제 위키 페이지 수와 스텝 수를 나타내며,
+관찰자용 장식일 뿐 에이전트의 프롬프트에는 들어가지 않는다.
 
 `static/js/mapping.js`가 action→위치/애니메이션, interest→표정 강도,
 decision→1회성 이펙트, 말풍선 규칙의 단일 소스다. `static/assets/`는

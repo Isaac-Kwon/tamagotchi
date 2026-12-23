@@ -77,7 +77,15 @@ and fields were written from reading the actual code; wherever it differs from
 | `chat.py` | Chat sessions (in-memory) + direct LLM calls + preemption signal emission + recording toggle. One of the API server's four allowed writes. | `ChatManager`, `ChatSession`, `build_chat_messages` |
 | `chatlog.py` | Appends only `record=true` conversations to `chat/recorded.jsonl`. | `append_turn`, `read_all` |
 | `gitview.py` | Exposes SOUL.md's git log/per-commit diffs read-only ("the soul's growth history"). | `soul_history`, `soul_diff`, `soul_updated_at` |
-| `static/` | Phaser 3 (CDN) based web client. Just one client of the API (other clients such as mobile apps can use the same API). | `index.html`, `js/{main,api,room_scene,mapping,panels}.js` |
+| `static/` | Phaser 3 (CDN) based web client. Just one client of the API (other clients such as mobile apps can use the same API). | `index.html`, `css/views.css`, `js/{main,api,views,room_scene,journal_view,device_view,mapping,panels,markdown}.js` |
+
+The client has three view modes over the same API data, switched in the top bar
+(`data-view` on `#soul-app`, remembered per browser): **room** (`room_scene.js`,
+objects open panels), **journal** (`journal_view.js`, a feed of steps) and
+**device** (`device_view.js`, a retro handheld). The 11 detail panels
+(`panels.js`) live in a drawer shared by all three (`views.js`, `css/views.css`).
+Books on the shelf and sheets on the desk count real wiki pages and steps; they
+are observer-side decoration and never enter the agent's prompt.
 
 `static/js/mapping.js` is the **single source** for action→position/animation,
 interest→expression intensity, decision→one-shot effect, and speech-bubble

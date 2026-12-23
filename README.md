@@ -69,6 +69,7 @@ python run_web.py --mock     # chat responses also use FakeLLM
 
 Visit `http://127.0.0.1:8000` (the web server must be running):
 
+- **View modes**: switch between Room (방), Journal (일지) and Device (기기) in the top bar. Clicking an object in the room, or its button below, opens the matching panel in a side drawer.
 - **Room/character**: in a small Phaser 3 room, the character moves between locations like the desk/bookshelf/window/computer/workbench/mailbox/bed depending on its current behavior (`action`), and its animation changes. Interest level (1–10) shows as facial-expression intensity, and the most recent decision (`deepen`/`new`/`shelve`/`abandon`) shows as a one-shot effect (mapping rules: `soul/web/static/js/mapping.js`).
 - **Soul growth (soul) panel**: the full current SOUL.md, plus a git history timeline and per-commit diffs. Only the agent process rewrites SOUL.md, and every change is committed to the data git repository, so you can view the "growth history of the soul" as diffs.
 - **Thought process (step detail) tab**: browse the full ACT/REFLECT (and tool round) LLM round-trips for each step, verbatim (`GET /api/step/{id}/transcript`).
