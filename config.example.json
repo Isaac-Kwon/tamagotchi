@@ -62,5 +62,11 @@
     "enabled": true,
     "max_open": 5,
     "max_attachment_mb": 20
+  },
+  "multiplayer": {
+    "enabled": false,
+    "max_players": 8,
+    "presence_timeout_seconds": 90,
+    "name_max_chars": 20
   }
 }

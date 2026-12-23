@@ -11,8 +11,9 @@ funnelled through dedicated modules.
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -26,6 +27,7 @@ from ..agent import report as report_mod
 from ..agent import skills as skills_mod
 from ..agent import soul
 from . import events, gitview
+from . import room as room_mod
 from .chat import ChatManager
 
 
@@ -36,16 +38,27 @@ class ChatIn(BaseModel):
     message: str
     session_id: str | None = None
     record: bool | None = None
+    player_id: str | None = None  # multiplayer only
 
 
 class ChatEndIn(BaseModel):
     session_id: str
+    player_id: str | None = None  # multiplayer only
 
 
 class InboxIn(BaseModel):
     kind: str
     content: str
     url: str | None = None
+    player_id: str | None = None  # multiplayer only
+
+
+class RoomJoinIn(BaseModel):
+    name: str
+
+
+class RoomPlayerIn(BaseModel):
+    player_id: str
 
 
 # --------------------------------------------------------------------------- #
@@ -110,7 +123,12 @@ def state_snapshot(cfg: Config, paths: DataPaths) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # Router factory
 # --------------------------------------------------------------------------- #
-def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> APIRouter:
+def build_router(
+    cfg: Config,
+    paths: DataPaths,
+    chat_manager: ChatManager,
+    room: room_mod.Room | None = None,
+) -> APIRouter:
     router = APIRouter()
 
     # -- state ------------------------------------------------------------- #
@@ -125,6 +143,7 @@ def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> AP
             lambda: state_snapshot(cfg, paths),
             check_ms=cfg.web.sse_check_ms,
             is_disconnected=request.is_disconnected,
+            room=room,
         )
         return StreamingResponse(stream, media_type="text/event-stream")
 
@@ -271,6 +290,12 @@ def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> AP
                 "max_open": cfg.observer_requests.max_open,
                 "max_attachment_mb": cfg.observer_requests.max_attachment_mb,
             },
+            "multiplayer": {
+                "enabled": cfg.multiplayer.enabled,
+                "max_players": cfg.multiplayer.max_players,
+                "presence_timeout_seconds": cfg.multiplayer.presence_timeout_seconds,
+                "name_max_chars": cfg.multiplayer.name_max_chars,
+            },
             "report": {
                 "time": cfg.report.time,
                 "timezone": cfg.report.timezone,
@@ -312,13 +337,40 @@ def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> AP
     def get_wiki_graph() -> dict[str, Any]:
         return wiki.graph(paths)
 
+    # -- room (multiplayer presence; in-memory, no data-dir write) ---------- #
+    @router.get("/api/room")
+    def get_room() -> dict[str, Any]:
+        return room.snapshot() if room is not None else {"enabled": False}
+
+    @router.post("/api/room/join")
+    def post_room_join(body: RoomJoinIn) -> dict[str, Any]:
+        with _room_errors():
+            return _require_room(room).join(body.name)
+
+    @router.post("/api/room/heartbeat")
+    def post_room_heartbeat(body: RoomPlayerIn) -> dict[str, Any]:
+        with _room_errors():
+            return _require_room(room).heartbeat(body.player_id)
+
+    @router.post("/api/room/leave")
+    def post_room_leave(body: RoomPlayerIn) -> dict[str, Any]:
+        _require_room(room).leave(body.player_id)
+        return {"ok": True}
+
     # -- chat -------------------------------------------------------------- #
     @router.post("/api/chat")
     def post_chat(body: ChatIn) -> dict[str, Any]:
+        if room is not None:
+            with _room_errors():
+                return room.send(body.player_id, body.message, body.record)
         return chat_manager.send(body.message, body.session_id, body.record)
 
     @router.post("/api/chat/end")
     def post_chat_end(body: ChatEndIn) -> dict[str, Any]:
+        if room is not None:
+            with _room_errors():
+                room.end_chat(body.player_id)
+            return {"ok": True}
         chat_manager.end(body.session_id)
         return {"ok": True}
 
@@ -337,6 +389,9 @@ def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> AP
         meta: dict[str, Any] = {}
         if body.url:
             meta["url"] = body.url
+        if room is not None and body.player_id:
+            with _room_errors():
+                meta["from"] = room.name_of(body.player_id)
         record = inbox.append_pending(paths, body.content, kind=body.kind, meta=meta)
         return {"id": record["id"]}
 
@@ -397,6 +452,28 @@ def build_router(cfg: Config, paths: DataPaths, chat_manager: ChatManager) -> AP
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
+def _require_room(room: room_mod.Room | None) -> room_mod.Room:
+    if room is None:
+        raise HTTPException(status_code=404, detail="multiplayer is disabled")
+    return room
+
+
+@contextmanager
+def _room_errors() -> Iterator[None]:
+    """Map room refusals to HTTP statuses. ``detail`` is a stable code the
+    client switches on."""
+    try:
+        yield
+    except room_mod.UnknownPlayer as exc:
+        raise HTTPException(status_code=403, detail="not_joined") from exc
+    except room_mod.NameTaken as exc:
+        raise HTTPException(status_code=409, detail="name_taken") from exc
+    except room_mod.RoomFull as exc:
+        raise HTTPException(status_code=409, detail="room_full") from exc
+    except room_mod.BadName as exc:
+        raise HTTPException(status_code=422, detail="bad_name") from exc
+
+
 def _safe_attachment_name(filename: str) -> str:
     """Reduce an uploaded filename to a safe basename (no path separators or
     null bytes); fall back to ``attachment`` when nothing usable remains."""

@@ -73,7 +73,12 @@ class RecallContext:
 
         # --- M2 extension point: observer inbox --------------------------- #
         if self.inbox_messages:
-            lines = [f"- {m.get('text', '')}" for m in self.inbox_messages]
+            lines = []
+            for m in self.inbox_messages:
+                # Set only in multiplayer, where observers have names.
+                sender = (m.get("meta") or {}).get("from")
+                prefix = f"{sender}: " if sender else ""
+                lines.append(f"- {prefix}{m.get('text', '')}")
             parts.append("Something an observer left for you:\n" + "\n".join(lines))
 
         # --- M2 extension point: observer request resolutions ------------- #

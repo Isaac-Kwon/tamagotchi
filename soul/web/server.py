@@ -20,6 +20,7 @@ from ..config import Config
 from ..paths import DataPaths, init_data_dir
 from .api import build_router
 from .chat import ChatManager
+from .room import Room
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -129,14 +130,16 @@ def create_app(
         llm = _make_llm(cfg)
 
     chat_manager = ChatManager(paths, cfg, llm)
+    room = Room(paths, cfg, llm) if cfg.multiplayer.enabled else None
 
     app = FastAPI(title="Soul Tamagotchi API")
     app.state.cfg = cfg
     app.state.paths = paths
     app.state.chat_manager = chat_manager
+    app.state.room = room
 
     # API routes first so they win over the catch-all static mount.
-    app.include_router(build_router(cfg, paths, chat_manager))
+    app.include_router(build_router(cfg, paths, chat_manager, room))
 
     networks = cfg.web.parsed_networks()
     if networks:

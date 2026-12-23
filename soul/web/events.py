@@ -24,12 +24,16 @@ async def state_event_stream(
     *,
     check_ms: int = 1000,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    room: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield an initial state event, then one on each state.json mtime change.
 
     ``snapshot()`` returns the payload identical to ``GET /api/state`` (state +
     ``stale``). The loop exits when ``is_disconnected()`` reports the client has
     gone (checked each interval), so the generator never outlives its request.
+
+    With ``room`` (multiplayer, ``soul/web/room.py``) the same stream also
+    carries ``event: room`` whenever presence or the shared chat changes.
     """
     interval = max(0.01, check_ms / 1000.0)
 
@@ -43,8 +47,11 @@ async def state_event_stream(
     # suspends at the yield, so any code after it would not run until the next
     # __anext__ — by which time a change may already have happened and be missed.
     last = _mtime()
+    room_version = room.version() if room is not None else 0
     # Initial snapshot so a fresh client immediately has state.
     yield _format_event("state", snapshot())
+    if room is not None:
+        yield _format_event("room", room.snapshot())
 
     while True:
         await asyncio.sleep(interval)
@@ -54,3 +61,8 @@ async def state_event_stream(
         if current != last:
             last = current
             yield _format_event("state", snapshot())
+        if room is not None:
+            current_version = room.version()
+            if current_version != room_version:
+                room_version = current_version
+                yield _format_event("room", room.snapshot())
