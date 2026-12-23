@@ -150,6 +150,24 @@ the same pattern as `state.json`.
   `chat/recorded.jsonl`, and user messages then flow through the inbox into
   the context of the next wake.
 
+### Several observers, one agent (`multiplayer`)
+
+Not in PLAN. `soul/web/room.py` replaces the private sessions with one shared
+conversation when `multiplayer.enabled` is on:
+
+- **One agent, many observers** — not many agents. The journal, SOUL.md and the
+  single-writer rule stay exactly as they are; only the observer side grows.
+- **No new writes.** Presence and the shared conversation live in the web
+  process's memory. The data directory sees only the writes section 11 allows.
+- **The signal is shared, so ending is too.** `control/chat.json` holds one
+  session, so it goes inactive only when the last participant leaves.
+- **One reply at a time.** Messages that arrive while a reply is being written
+  are answered together by the next one, so N people do not cost N parallel
+  LLM calls that each miss the others' messages.
+- **Recording is per sender**, because nobody can consent for someone else.
+- **Names stay neutral.** They appear in the agent's context only as a
+  `Name: ` prefix, cleaned to one short line; nothing says who matters more.
+
 ## 7. Scheduler policy (PLAN §P5)
 
 `soul/agent/scheduler.py:run_scheduler` repeats
